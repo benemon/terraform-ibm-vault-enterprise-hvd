@@ -241,7 +241,7 @@ variable "vault_tls_enforce_strong_keys" {
 
 variable "vault_seal_type" {
   type        = string
-  description = "The seal type to use for Vault. With `shamir`, auto-unseal is disabled: every node, including nodes the instance groups create or replace, starts sealed and must be unsealed manually."
+  description = "The seal type to use for Vault. With `shamir`, auto-unseal is disabled: every node, including a node that is replaced or restarted, starts sealed and must be unsealed manually."
   default     = "pkcs11"
 
   validation {
@@ -334,12 +334,28 @@ variable "net_vpc_id" {
 
 variable "net_vault_subnet_ids" {
   type        = list(string)
-  description = "(required) The subnet IDs in the VPC to host the Vault servers in, one for each zone. Each subnet gets its own instance group and load balancer."
+  description = "(required) The subnet IDs in the VPC to host the Vault servers in, one for each zone. Nodes are placed in the subnets in turn."
   nullable    = false
 
   validation {
     condition     = length(var.net_vault_subnet_ids) > 0 && length(var.net_vault_subnet_ids) == length(distinct(var.net_vault_subnet_ids))
     error_message = "Value must list at least one subnet ID, with no duplicates."
+  }
+}
+
+variable "net_lb_subnet_ids" {
+  type        = list(string)
+  description = "The subnet IDs in the VPC to host the load balancer in. Vault takes the client address from connections that arrive from these subnets, so use subnets that hold nothing but the load balancer."
+  nullable    = false
+
+  validation {
+    condition     = length(var.net_lb_subnet_ids) > 0
+    error_message = "Value must list at least one subnet ID."
+  }
+
+  validation {
+    condition     = length(setintersection(var.net_lb_subnet_ids, var.net_vault_subnet_ids)) == 0
+    error_message = "The load balancer subnets must not be Vault server subnets: Vault trusts the client address stated by any connection from them."
   }
 }
 
@@ -379,12 +395,18 @@ variable "net_ingress_lb_security_group_ids" {
   default     = []
 }
 
+variable "net_ingress_lb_cluster_cidr_blocks" {
+  type        = list(string)
+  description = "List of CIDR blocks to allow cluster port (8201) access to Vault via Load Balancer. Only used when enable_vault_cluster_port_listener is true. Required when the cluster port listener is enabled."
+  default     = null
+}
+
 #-----------------------------------------------------------------------------------
 # DNS Services
 #-----------------------------------------------------------------------------------
 variable "create_vault_dns_record" {
   type        = bool
-  description = "Boolean to create a DNS Services global load balancer for `vault_fqdn` resolving to the load balancers. If `true`, `dns_services_instance_guid` and `dns_zone_id` are also required."
+  description = "Boolean to create a DNS Services CNAME record for `vault_fqdn` resolving to the Load Balancer DNS name. If `true`, `dns_services_instance_guid` and `dns_zone_id` are also required."
   default     = false
 }
 
@@ -415,7 +437,7 @@ variable "dns_zone_id" {
 #-----------------------------------------------------------------------------------
 variable "node_count" {
   type        = number
-  description = "The number of nodes to create in the pool, spread evenly over `net_vault_subnet_ids`."
+  description = "The number of nodes to create, spread evenly over `net_vault_subnet_ids`. Lowering it deletes the highest-numbered nodes and their volumes; take them out of the Raft cluster first."
   default     = 6
 
   validation {
@@ -448,7 +470,7 @@ variable "placement_group_strategy" {
 
 variable "vm_image_id" {
   type        = string
-  description = "(required) Image ID for the instance templates. Ubuntu on amd64 is supported."
+  description = "(required) Image ID for the Vault instances. Ubuntu on amd64 is supported."
   nullable    = false
 }
 
@@ -508,10 +530,21 @@ variable "custom_startup_script_template" {
 #-----------------------------------------------------------------------------------
 # Load Balancer variables
 #-----------------------------------------------------------------------------------
+variable "load_balancing_scheme" {
+  type        = string
+  description = "Type of load balancer to use (INTERNAL or EXTERNAL)"
+  default     = "INTERNAL"
+
+  validation {
+    condition     = var.load_balancing_scheme == "INTERNAL" || var.load_balancing_scheme == "EXTERNAL"
+    error_message = "The load balancing scheme must be INTERNAL or EXTERNAL."
+  }
+}
+
 variable "health_check_interval" {
   type        = number
-  description = "Approximate amount of time, in seconds, between health checks of an individual member. The range is 5-60. An instance group deletes a member, and its volumes, once it fails `health_check_retries` checks in a row."
-  default     = 30
+  description = "Approximate amount of time, in seconds, between health checks of an individual member. The range is 5-60."
+  default     = 5
 
   validation {
     condition     = var.health_check_interval >= 5 && var.health_check_interval <= 60
@@ -522,7 +555,7 @@ variable "health_check_interval" {
 variable "health_check_timeout" {
   type        = number
   description = "Amount of time, in seconds, during which no response from a member means a failed health check. Must be less than `health_check_interval`."
-  default     = 10
+  default     = 3
 
   validation {
     condition     = var.health_check_timeout >= 2 && var.health_check_timeout < var.health_check_interval
@@ -532,8 +565,8 @@ variable "health_check_timeout" {
 
 variable "health_check_retries" {
   type        = number
-  description = "Number of failed health checks in a row after which a member is unhealthy and its instance group replaces it. The range is 1-10."
-  default     = 5
+  description = "Number of failed health checks in a row after which the load balancer stops sending traffic to a member. The range is 1-10."
+  default     = 2
 
   validation {
     condition     = var.health_check_retries >= 1 && var.health_check_retries <= 10
@@ -545,4 +578,15 @@ variable "stickiness_enabled" {
   type        = bool
   description = "Enable sticky sessions by client IP address for the load balancer."
   default     = true
+}
+
+variable "enable_vault_cluster_port_listener" {
+  type        = bool
+  description = "Enable Load Balancer listener on port 8201 (Vault cluster port). When enabled, creates an additional listener and pool for the cluster port."
+  default     = false
+
+  validation {
+    condition     = !var.enable_vault_cluster_port_listener || var.net_ingress_lb_cluster_cidr_blocks != null
+    error_message = "When enable_vault_cluster_port_listener is true, net_ingress_lb_cluster_cidr_blocks must be set."
+  }
 }

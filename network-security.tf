@@ -101,16 +101,6 @@ resource "ibm_is_security_group_rule" "ingress_vault_api_lb" {
   remote    = ibm_is_security_group.lb.id
 }
 
-# Nodes join the cluster through the load balancers.
-resource "ibm_is_security_group_rule" "ingress_vault_api_lb_nodes" {
-  group     = ibm_is_security_group.lb.id
-  direction = "inbound"
-  protocol  = "tcp"
-  port_min  = var.vault_port_api
-  port_max  = var.vault_port_api
-  remote    = ibm_is_security_group.main.id
-}
-
 resource "ibm_is_security_group_rule" "ingress_vault_api_lb_cidr" {
   count = var.net_ingress_lb_cidr_blocks == null ? 0 : length(var.net_ingress_lb_cidr_blocks)
 
@@ -133,14 +123,35 @@ resource "ibm_is_security_group_rule" "ingress_vault_api_lb_sg_ids" {
   remote    = each.value
 }
 
-# The DNS Services health monitor checks the load balancers from this subnet.
-resource "ibm_is_security_group_rule" "ingress_vault_api_lb_dns_monitor" {
-  count = var.create_vault_dns_record ? 1 : 0
+resource "ibm_is_security_group_rule" "egress_lb_cluster" {
+  count = var.enable_vault_cluster_port_listener ? 1 : 0
+
+  group     = ibm_is_security_group.lb.id
+  direction = "outbound"
+  protocol  = "tcp"
+  port_min  = var.vault_port_cluster
+  port_max  = var.vault_port_cluster
+  remote    = ibm_is_security_group.main.id
+}
+
+resource "ibm_is_security_group_rule" "ingress_vault_cluster_lb" {
+  count = var.enable_vault_cluster_port_listener ? 1 : 0
+
+  group     = ibm_is_security_group.main.id
+  direction = "inbound"
+  protocol  = "tcp"
+  port_min  = var.vault_port_cluster
+  port_max  = var.vault_port_cluster
+  remote    = ibm_is_security_group.lb.id
+}
+
+resource "ibm_is_security_group_rule" "ingress_vault_cluster_lb_cidr" {
+  count = var.enable_vault_cluster_port_listener ? length(var.net_ingress_lb_cluster_cidr_blocks) : 0
 
   group     = ibm_is_security_group.lb.id
   direction = "inbound"
   protocol  = "tcp"
-  port_min  = var.vault_port_api
-  port_max  = var.vault_port_api
-  remote    = data.ibm_is_subnet.vault[0].ipv4_cidr_block
+  port_min  = var.vault_port_cluster
+  port_max  = var.vault_port_cluster
+  remote    = var.net_ingress_lb_cluster_cidr_blocks[count.index]
 }

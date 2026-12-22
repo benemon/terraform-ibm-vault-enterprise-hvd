@@ -4,8 +4,8 @@ This example deploys Vault Enterprise aligned with HashiCorp Validated Design. T
 
 * 3 redundancy zones each with one voter node
 * Auto-unseal with the PKCS #11 seal type against Key Protect Dedicated
-* Cluster join through the load balancers
-* Privately-available load balanced Vault API endpoint
+* Cluster join between the nodes' reserved addresses
+* Privately-available load balanced Vault API endpoint that passes the client address to Vault
 * End-to-end TLS
 
 ## Usage
@@ -38,7 +38,8 @@ $ terraform apply
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_net_vault_subnet_ids"></a> [net\_vault\_subnet\_ids](#input\_net\_vault\_subnet\_ids) | (required) The subnet IDs in the VPC to host the Vault servers in, one for each zone. Each subnet gets its own instance group and load balancer. | `list(string)` | n/a | yes |
+| <a name="input_net_lb_subnet_ids"></a> [net\_lb\_subnet\_ids](#input\_net\_lb\_subnet\_ids) | The subnet IDs in the VPC to host the load balancer in. Vault takes the client address from connections that arrive from these subnets, so use subnets that hold nothing but the load balancer. | `list(string)` | n/a | yes |
+| <a name="input_net_vault_subnet_ids"></a> [net\_vault\_subnet\_ids](#input\_net\_vault\_subnet\_ids) | (required) The subnet IDs in the VPC to host the Vault servers in, one for each zone. Nodes are placed in the subnets in turn. | `list(string)` | n/a | yes |
 | <a name="input_net_vpc_id"></a> [net\_vpc\_id](#input\_net\_vpc\_id) | (required) The VPC ID to host the cluster in | `string` | n/a | yes |
 | <a name="input_region"></a> [region](#input\_region) | The IBM Cloud region to deploy resources in. | `string` | n/a | yes |
 | <a name="input_resource_group_id"></a> [resource\_group\_id](#input\_resource\_group\_id) | (required) The ID of the resource group to create resources in | `string` | n/a | yes |
@@ -46,24 +47,27 @@ $ terraform apply
 | <a name="input_sm_vault_secret_group_id"></a> [sm\_vault\_secret\_group\_id](#input\_sm\_vault\_secret\_group\_id) | (required) The ID of the Secrets Manager secret group holding every secret this module is given. The Vault nodes are granted read access to this group only. | `string` | n/a | yes |
 | <a name="input_sm_vault_tls_crn"></a> [sm\_vault\_tls\_crn](#input\_sm\_vault\_tls\_crn) | (required) The CRN of the imported certificate secret in IBM Cloud Secrets Manager holding the signed TLS certificate, its private key and, as the intermediate, the CA bundle. Must be in the same Secrets Manager instance as `sm_vault_license_crn`. | `string` | n/a | yes |
 | <a name="input_vault_fqdn"></a> [vault\_fqdn](#input\_vault\_fqdn) | Fully qualified domain name to use for joining peer nodes and optionally DNS | `string` | n/a | yes |
-| <a name="input_vm_image_id"></a> [vm\_image\_id](#input\_vm\_image\_id) | (required) Image ID for the instance templates. Ubuntu on amd64 is supported. | `string` | n/a | yes |
+| <a name="input_vm_image_id"></a> [vm\_image\_id](#input\_vm\_image\_id) | (required) Image ID for the Vault instances. Ubuntu on amd64 is supported. | `string` | n/a | yes |
 | <a name="input_vm_ssh_key_ids"></a> [vm\_ssh\_key\_ids](#input\_vm\_ssh\_key\_ids) | (required) The machine SSH key IDs to use for the cluster nodes | `list(string)` | n/a | yes |
 | <a name="input_additional_package_names"></a> [additional\_package\_names](#input\_additional\_package\_names) | List of additional repository package names to install | `set(string)` | `[]` | no |
-| <a name="input_create_vault_dns_record"></a> [create\_vault\_dns\_record](#input\_create\_vault\_dns\_record) | Boolean to create a DNS Services global load balancer for `vault_fqdn` resolving to the load balancers. If `true`, `dns_services_instance_guid` and `dns_zone_id` are also required. | `bool` | `false` | no |
+| <a name="input_create_vault_dns_record"></a> [create\_vault\_dns\_record](#input\_create\_vault\_dns\_record) | Boolean to create a DNS Services CNAME record for `vault_fqdn` resolving to the Load Balancer DNS name. If `true`, `dns_services_instance_guid` and `dns_zone_id` are also required. | `bool` | `false` | no |
 | <a name="input_custom_startup_script_template"></a> [custom\_startup\_script\_template](#input\_custom\_startup\_script\_template) | Filename of a custom Vault Install script template to use in place of the built-in user\_data script. The file must exist within a directory named './templates' in your current working directory. | `string` | `null` | no |
 | <a name="input_dns_services_instance_guid"></a> [dns\_services\_instance\_guid](#input\_dns\_services\_instance\_guid) | GUID of the DNS Services instance holding the private zone. Required if `create_vault_dns_record` is `true`. | `string` | `null` | no |
 | <a name="input_dns_zone_id"></a> [dns\_zone\_id](#input\_dns\_zone\_id) | ID of the DNS Services private zone to create `vault_fqdn` in. The zone must have the VPC as a permitted network and `vault_fqdn` must be a name in it. Required if `create_vault_dns_record` is `true`. | `string` | `null` | no |
+| <a name="input_enable_vault_cluster_port_listener"></a> [enable\_vault\_cluster\_port\_listener](#input\_enable\_vault\_cluster\_port\_listener) | Enable Load Balancer listener on port 8201 (Vault cluster port). When enabled, creates an additional listener and pool for the cluster port. | `bool` | `false` | no |
 | <a name="input_friendly_name_prefix"></a> [friendly\_name\_prefix](#input\_friendly\_name\_prefix) | Name prefix to use when naming cloud resources | `string` | `"vault"` | no |
-| <a name="input_health_check_interval"></a> [health\_check\_interval](#input\_health\_check\_interval) | Approximate amount of time, in seconds, between health checks of an individual member. The range is 5-60. An instance group deletes a member, and its volumes, once it fails `health_check_retries` checks in a row. | `number` | `30` | no |
-| <a name="input_health_check_retries"></a> [health\_check\_retries](#input\_health\_check\_retries) | Number of failed health checks in a row after which a member is unhealthy and its instance group replaces it. The range is 1-10. | `number` | `5` | no |
-| <a name="input_health_check_timeout"></a> [health\_check\_timeout](#input\_health\_check\_timeout) | Amount of time, in seconds, during which no response from a member means a failed health check. Must be less than `health_check_interval`. | `number` | `10` | no |
+| <a name="input_health_check_interval"></a> [health\_check\_interval](#input\_health\_check\_interval) | Approximate amount of time, in seconds, between health checks of an individual member. The range is 5-60. | `number` | `5` | no |
+| <a name="input_health_check_retries"></a> [health\_check\_retries](#input\_health\_check\_retries) | Number of failed health checks in a row after which the load balancer stops sending traffic to a member. The range is 1-10. | `number` | `2` | no |
+| <a name="input_health_check_timeout"></a> [health\_check\_timeout](#input\_health\_check\_timeout) | Amount of time, in seconds, during which no response from a member means a failed health check. Must be less than `health_check_interval`. | `number` | `3` | no |
+| <a name="input_load_balancing_scheme"></a> [load\_balancing\_scheme](#input\_load\_balancing\_scheme) | Type of load balancer to use (INTERNAL or EXTERNAL) | `string` | `"INTERNAL"` | no |
 | <a name="input_net_ingress_lb_cidr_blocks"></a> [net\_ingress\_lb\_cidr\_blocks](#input\_net\_ingress\_lb\_cidr\_blocks) | List of CIDR blocks to allow API access to Vault via Load Balancer. | `list(string)` | `[]` | no |
+| <a name="input_net_ingress_lb_cluster_cidr_blocks"></a> [net\_ingress\_lb\_cluster\_cidr\_blocks](#input\_net\_ingress\_lb\_cluster\_cidr\_blocks) | List of CIDR blocks to allow cluster port (8201) access to Vault via Load Balancer. Only used when enable\_vault\_cluster\_port\_listener is true. Required when the cluster port listener is enabled. | `list(string)` | `null` | no |
 | <a name="input_net_ingress_lb_security_group_ids"></a> [net\_ingress\_lb\_security\_group\_ids](#input\_net\_ingress\_lb\_security\_group\_ids) | List of security group IDs to allow API access to Vault via Load Balancer. | `list(string)` | `[]` | no |
 | <a name="input_net_ingress_ssh_cidr_blocks"></a> [net\_ingress\_ssh\_cidr\_blocks](#input\_net\_ingress\_ssh\_cidr\_blocks) | List of CIDR blocks to allow SSH access to Vault instances. | `list(string)` | `[]` | no |
 | <a name="input_net_ingress_ssh_security_group_ids"></a> [net\_ingress\_ssh\_security\_group\_ids](#input\_net\_ingress\_ssh\_security\_group\_ids) | List of security group IDs to allow SSH access to Vault instances. | `list(string)` | `[]` | no |
 | <a name="input_net_ingress_vault_cidr_blocks"></a> [net\_ingress\_vault\_cidr\_blocks](#input\_net\_ingress\_vault\_cidr\_blocks) | List of CIDR blocks to allow API access to Vault instances. | `list(string)` | `[]` | no |
 | <a name="input_net_ingress_vault_security_group_ids"></a> [net\_ingress\_vault\_security\_group\_ids](#input\_net\_ingress\_vault\_security\_group\_ids) | List of security group IDs to allow API access to Vault instances. | `list(string)` | `[]` | no |
-| <a name="input_node_count"></a> [node\_count](#input\_node\_count) | The number of nodes to create in the pool, spread evenly over `net_vault_subnet_ids`. | `number` | `6` | no |
+| <a name="input_node_count"></a> [node\_count](#input\_node\_count) | The number of nodes to create, spread evenly over `net_vault_subnet_ids`. Lowering it deletes the highest-numbered nodes and their volumes; take them out of the Raft cluster first. | `number` | `6` | no |
 | <a name="input_placement_group_strategy"></a> [placement\_group\_strategy](#input\_placement\_group\_strategy) | The placement group strategy to use for the Vault nodes. Valid values are `host_spread` and `power_spread`. A `power_spread` group holds at most 4 instances and a `host_spread` group at most 12. | `string` | `"host_spread"` | no |
 | <a name="input_resource_tags"></a> [resource\_tags](#input\_resource\_tags) | A list of tags to assign to all resources that accept them. IBM Cloud stores tags in lowercase. | `list(string)` | `[]` | no |
 | <a name="input_sm_vault_seal_api_key_crn"></a> [sm\_vault\_seal\_api\_key\_crn](#input\_sm\_vault\_seal\_api\_key\_crn) | The CRN of the secret in IBM Cloud Secrets Manager holding the API key the PKCS #11 library uses to reach the keystore. Must be in the same Secrets Manager instance as `sm_vault_license_crn`. | `string` | `null` | no |
@@ -86,7 +90,7 @@ $ terraform apply
 | <a name="input_vault_seal_pkcs11_endpoint"></a> [vault\_seal\_pkcs11\_endpoint](#input\_vault\_seal\_pkcs11\_endpoint) | The PKCS #11 endpoint, as host and port, of the Key Protect Dedicated instance holding the keystore | `string` | `null` | no |
 | <a name="input_vault_seal_pkcs11_keystore_id"></a> [vault\_seal\_pkcs11\_keystore\_id](#input\_vault\_seal\_pkcs11\_keystore\_id) | The ID of the Key Protect Dedicated PKCS #11 keystore to use for Vault auto-unseal | `string` | `null` | no |
 | <a name="input_vault_seal_pkcs11_library_version"></a> [vault\_seal\_pkcs11\_library\_version](#input\_vault\_seal\_pkcs11\_library\_version) | The release of the IBM Key Protect PKCS #11 library (`IBM-Cloud/key-protect-pkcs11`) to install | `string` | `"0.1.1"` | no |
-| <a name="input_vault_seal_type"></a> [vault\_seal\_type](#input\_vault\_seal\_type) | The seal type to use for Vault. With `shamir`, auto-unseal is disabled: every node, including nodes the instance groups create or replace, starts sealed and must be unsealed manually. | `string` | `"pkcs11"` | no |
+| <a name="input_vault_seal_type"></a> [vault\_seal\_type](#input\_vault\_seal\_type) | The seal type to use for Vault. With `shamir`, auto-unseal is disabled: every node, including a node that is replaced or restarted, starts sealed and must be unsealed manually. | `string` | `"pkcs11"` | no |
 | <a name="input_vault_telemetry_config"></a> [vault\_telemetry\_config](#input\_vault\_telemetry\_config) | Enable telemetry for Vault | `map(string)` | `null` | no |
 | <a name="input_vault_tls_cipher_suites"></a> [vault\_tls\_cipher\_suites](#input\_vault\_tls\_cipher\_suites) | TLS 1.2 cipher suites accepted by the Vault API listener. Leave `null` to keep Vault's built-in defaults. Has no effect on TLS 1.3 connections. The CNSA 1.0 suites are `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384` and `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`. | `list(string)` | `null` | no |
 | <a name="input_vault_tls_disable_client_certs"></a> [vault\_tls\_disable\_client\_certs](#input\_vault\_tls\_disable\_client\_certs) | Disable client authentication for the Vault listener. Must be enabled when tls auth method is used. | `bool` | `true` | no |
@@ -105,5 +109,4 @@ $ terraform apply
 | Name | Description |
 | ---- | ----------- |
 | <a name="output_vault_cli_config"></a> [vault\_cli\_config](#output\_vault\_cli\_config) | n/a |
-| <a name="output_vault_load_balancer_names"></a> [vault\_load\_balancer\_names](#output\_vault\_load\_balancer\_names) | n/a |
 <!-- END_TF_DOCS -->

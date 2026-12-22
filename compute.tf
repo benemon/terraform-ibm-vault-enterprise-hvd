@@ -43,67 +43,44 @@ locals {
     vault_raft_performance_multiplier        = var.vault_raft_performance_multiplier
 
     vault_plugin_urls = var.vault_plugin_urls
-    retry_join_hosts  = ibm_is_lb.vault_lb[*].hostname
+    retry_join_hosts  = ibm_is_subnet_reserved_ip.main[*].address
+    # Connections from the load balancer subnets carry the client address in a PROXY protocol header.
+    proxy_protocol_authorized_addrs = data.ibm_is_subnet.lb[*].ipv4_cidr_block
   }
 }
 
-resource "ibm_is_instance_template" "main" {
-  count = length(var.net_vault_subnet_ids)
+# Each node keeps its address and its data and audit volumes when its instance is replaced.
+resource "ibm_is_subnet_reserved_ip" "main" {
+  count = var.node_count
 
-  image          = var.vm_image_id
-  profile        = var.vm_profile
-  vpc            = var.net_vpc_id
-  zone           = data.ibm_is_subnet.vault[count.index].zone
-  keys           = var.vm_ssh_key_ids
+  subnet = var.net_vault_subnet_ids[count.index % length(var.net_vault_subnet_ids)]
+  name   = format("%s-%s", var.friendly_name_prefix, count.index)
+}
+
+resource "ibm_is_volume" "vault_data" {
+  count = var.node_count
+
+  # The startup script finds each volume by the start of its name.
+  name           = format("vault-data-%s-%s", var.friendly_name_prefix, count.index)
+  profile        = var.vm_vault_data_disk_configuration.volume_profile
+  capacity       = var.vm_vault_data_disk_configuration.volume_size
+  iops           = var.vm_vault_data_disk_configuration.volume_iops
+  zone           = data.ibm_is_subnet.vault[count.index % length(var.net_vault_subnet_ids)].zone
+  encryption_key = var.vm_volume_encryption_key_crn
   resource_group = var.resource_group_id
+  tags           = var.resource_tags
+}
 
-  user_data       = local.user_data_template_rendered
-  placement_group = ibm_is_placement_group.main.id
+resource "ibm_is_volume" "vault_audit" {
+  count = var.node_count
 
-  metadata_service {
-    enabled = true
-  }
-
-  primary_network_interface {
-    subnet          = var.net_vault_subnet_ids[count.index]
-    security_groups = [ibm_is_security_group.main.id]
-  }
-
-  boot_volume {
-    encryption = var.vm_volume_encryption_key_crn
-  }
-
-  # vault-data
-  volume_attachments {
-    name                             = "vault-data"
-    delete_volume_on_instance_delete = true
-
-    volume_prototype {
-      profile        = var.vm_vault_data_disk_configuration.volume_profile
-      capacity       = var.vm_vault_data_disk_configuration.volume_size
-      iops           = var.vm_vault_data_disk_configuration.volume_iops
-      encryption_key = var.vm_volume_encryption_key_crn
-    }
-  }
-
-  # vault-audit
-  volume_attachments {
-    name                             = "vault-audit"
-    delete_volume_on_instance_delete = true
-
-    volume_prototype {
-      profile        = var.vm_vault_audit_disk_configuration.volume_profile
-      capacity       = var.vm_vault_audit_disk_configuration.volume_size
-      encryption_key = var.vm_volume_encryption_key_crn
-    }
-  }
-
-  # A template cannot be deleted while an instance group uses it, and it has no name so that its replacement
-  # can exist beside it. IBM Cloud generates the name.
-  lifecycle {
-    create_before_destroy = true
-    ignore_changes        = [name]
-  }
+  name           = format("vault-audit-%s-%s", var.friendly_name_prefix, count.index)
+  profile        = var.vm_vault_audit_disk_configuration.volume_profile
+  capacity       = var.vm_vault_audit_disk_configuration.volume_size
+  zone           = data.ibm_is_subnet.vault[count.index % length(var.net_vault_subnet_ids)].zone
+  encryption_key = var.vm_volume_encryption_key_crn
+  resource_group = var.resource_group_id
+  tags           = var.resource_tags
 }
 
 resource "ibm_is_placement_group" "main" {
@@ -113,22 +90,51 @@ resource "ibm_is_placement_group" "main" {
   tags           = var.resource_tags
 }
 
-resource "ibm_is_instance_group" "main" {
-  count = length(var.net_vault_subnet_ids)
+resource "ibm_is_instance" "main" {
+  count = var.node_count
 
-  name              = format("%s-%s", var.friendly_name_prefix, data.ibm_is_subnet.vault[count.index].zone)
-  instance_template = ibm_is_instance_template.main[count.index].id
-  instance_count    = var.node_count / length(var.net_vault_subnet_ids)
-  subnets           = [var.net_vault_subnet_ids[count.index]]
-  resource_group    = var.resource_group_id
-  tags              = var.resource_tags
+  # The instance name is the node's Raft node ID.
+  name           = format("%s-%s", var.friendly_name_prefix, count.index)
+  image          = var.vm_image_id
+  profile        = var.vm_profile
+  vpc            = var.net_vpc_id
+  zone           = data.ibm_is_subnet.vault[count.index % length(var.net_vault_subnet_ids)].zone
+  keys           = var.vm_ssh_key_ids
+  resource_group = var.resource_group_id
+  tags           = var.resource_tags
 
-  load_balancer      = ibm_is_lb.vault_lb[count.index].id
-  load_balancer_pool = ibm_is_lb_pool.vault_api[count.index].pool_id
-  application_port   = var.vault_port_api
+  user_data       = local.user_data_template_rendered
+  placement_group = ibm_is_placement_group.main.id
+  volumes         = [ibm_is_volume.vault_data[count.index].id, ibm_is_volume.vault_audit[count.index].id]
+
+  availability_policy {
+    host_failure = "restart"
+  }
+
+  metadata_service {
+    enabled = true
+  }
+
+  boot_volume {
+    encryption = var.vm_volume_encryption_key_crn
+  }
+
+  primary_network_interface {
+    subnet          = var.net_vault_subnet_ids[count.index % length(var.net_vault_subnet_ids)]
+    security_groups = [ibm_is_security_group.main.id]
+
+    primary_ip {
+      reserved_ip = ibm_is_subnet_reserved_ip.main[count.index].reserved_ip
+    }
+  }
+
+  # Every node's startup script lists every node, so a change to it would replace the whole cluster in one
+  # apply. A node takes a new startup script when it is replaced.
+  lifecycle {
+    ignore_changes = [user_data]
+  }
 
   depends_on = [
-    ibm_is_lb_listener.vault_api,
     ibm_iam_service_policy.vault,
     ibm_is_security_group_rule.egress_all,
   ]

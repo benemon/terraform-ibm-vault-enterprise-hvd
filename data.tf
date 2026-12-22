@@ -6,3 +6,9 @@ data "ibm_is_subnet" "vault" {
 
   identifier = var.net_vault_subnet_ids[count.index]
 }
+
+data "ibm_is_subnet" "lb" {
+  count = length(var.net_lb_subnet_ids)
+
+  identifier = var.net_lb_subnet_ids[count.index]
+}

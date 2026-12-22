@@ -12,12 +12,19 @@ dns_zone_id                = "<domain.tld:00000000-0000-0000-0000-000000000000>"
 #------------------------------------------------------------------------------
 # Networking
 #------------------------------------------------------------------------------
-net_vpc_id = "<r018-00000000-0000-0000-0000-000000000000>"
+net_vpc_id            = "<r018-00000000-0000-0000-0000-000000000000>"
+load_balancing_scheme = "<INTERNAL>"
 
 net_vault_subnet_ids = [
   "<0787-00000000-0000-0000-0000-000000000001>",
   "<0797-00000000-0000-0000-0000-000000000002>",
   "<07a7-00000000-0000-0000-0000-000000000003>"
+]
+
+net_lb_subnet_ids = [
+  "<0787-10000000-0000-0000-0000-000000000001>",
+  "<0797-10000000-0000-0000-0000-000000000002>",
+  "<07a7-10000000-0000-0000-0000-000000000003>"
 ]
 
 net_ingress_lb_cidr_blocks         = ["<10.0.0.0/8>"]
@@ -43,6 +50,14 @@ sm_vault_seal_api_key_crn     = "<crn:v1:bluemix:public:secrets-manager:eu-gb:a/
 vm_image_id                  = "<r018-00000000-0000-0000-0000-000000000008>"
 vm_ssh_key_ids               = ["<r018-00000000-0000-0000-0000-000000000009>"]
 vm_volume_encryption_key_crn = "<crn:v1:bluemix:public:kms:eu-gb:a/0123456789abcdef0123456789abcdef:00000000-0000-0000-0000-000000000000:key:00000000-0000-0000-0000-00000000000a>"
+
+#------------------------------------------------------------------------------
+# Optional: Enable Load Balancer listener on port 8201 (Vault cluster port)
+#------------------------------------------------------------------------------
+# enable_vault_cluster_port_listener = true
+
+# Required when enable_vault_cluster_port_listener is true: Specify access control for cluster port
+# net_ingress_lb_cluster_cidr_blocks = ["10.0.0.0/8"]
 
 #------------------------------------------------------------------------------
 # Required: specify your IBM Cloud region for deployment

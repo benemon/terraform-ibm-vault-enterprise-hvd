@@ -4,7 +4,7 @@ On this page are various deployment customizations and their corresponding input
 
 ## DNS
 
-This module supports creating a global load balancer in IBM Cloud DNS Services for the Vault FQDN to resolve to the Vault API load balancers. There is one load balancer for each zone, so the name is a global load balancer over them.
+This module supports creating a CNAME record in IBM Cloud DNS Services for the Vault FQDN to resolve to the Vault API load balancer DNS name.
 
 ### Basic private zone
 
@@ -18,9 +18,34 @@ dns_zone_id                = "<dns-zone-id>"
 
 > **Note:** Ensure `vault_fqdn` is a name in the zone (e.g., `vault.internal.example.com` in the zone `internal.example.com`) and that the zone has the VPC as a permitted network.
 
-The global load balancer checks each load balancer with an HTTPS request to `/v1/sys/health` from the first subnet in `net_vault_subnet_ids`. The module allows that subnet to reach the load balancers. The check does not validate the Vault certificate, because it cannot be given the CA that signed it.
+For any other DNS service, create a CNAME record for `vault_fqdn` to the `vault_load_balancer_name` output.
 
-Without `create_vault_dns_record`, use the `vault_load_balancer_names` output to create your own record or global load balancer.
+## Public load balancer
+
+```hcl
+load_balancing_scheme = "EXTERNAL"
+```
+
+The load balancer then has public addresses, and its security group is the only control on who reaches Vault. List the allowed clients in `net_ingress_lb_cidr_blocks`.
+
+Changing `load_balancing_scheme` replaces the load balancer and registers every pool member again, one at a time. Vault is unreachable through the load balancer until that finishes, which took about an hour for six nodes with the cluster port listener. The nodes and the cluster stay up.
+
+## Cluster port listener
+
+Vault replication between clusters uses the cluster port. To reach the active node's cluster port through the load balancer:
+
+```hcl
+enable_vault_cluster_port_listener = true
+net_ingress_lb_cluster_cidr_blocks = ["10.1.0.0/16"]
+```
+
+The cluster port pool passes only the active node.
+
+## Client addresses
+
+The load balancer connects to Vault from its own addresses and sends the client's address in a PROXY protocol header. Vault uses the header for connections that arrive from the subnets in `net_lb_subnet_ids`, and ignores it for any other connection. Audit logs and CIDR-bound tokens and roles then see the client's address.
+
+Use subnets for the load balancer that hold nothing else. Anything in those subnets can state any client address.
 
 ## Custom image
 
@@ -82,11 +107,11 @@ If deployment fails with certificate errors, check `/var/log/vault-cloud-init.lo
 
 ## Load balancer security
 
-The module creates a dedicated security group for the load balancers, separate from the Vault instance security group. The Vault instances are always allowed to reach the load balancers, because that is how they join the cluster.
+The module creates a dedicated security group for the load balancer, separate from the Vault instance security group.
 
 ### Controlling load balancer access
 
-To restrict which networks/services can access Vault via the load balancers, include the following in your configuration.
+To restrict which networks/services can access Vault via the load balancer, include the following in your configuration.
 
 ```hcl
 # Allow specific CIDR blocks to access Vault via LB
@@ -132,19 +157,17 @@ net_ingress_ssh_security_group_ids = ["r018-00000000-0000-0000-0000-000000000002
 
 - CIDR rules are only created if the corresponding variable contains values. An IBM Cloud rule takes one source, so there is one rule for each CIDR.
 - Security group ID rules use `for_each` for proper lifecycle management, so the IDs must be known before this module is planned.
-- Vault instances allow API traffic (port 8200) and cluster traffic (port 8201) from each other.
+- Vault instances allow API traffic (port 8200) and cluster traffic (port 8201) from each other, which is how they join the cluster.
 
 ## Health checks
 
-Each load balancer checks its Vault nodes with an HTTPS request to `/v1/sys/health` and accepts every status code Vault returns. See "Health checks replace nodes" in the README before changing these.
+The load balancer checks each Vault node with an HTTPS request to `/v1/sys/health`. Active, standby, performance standby and uninitialized nodes pass. A sealed node does not. The nodes of a DR secondary cluster do not pass either; reach them by node address.
 
 ```hcl
-health_check_interval = 30
-health_check_timeout  = 10
-health_check_retries  = 5
+health_check_interval = 5
+health_check_timeout  = 3
+health_check_retries  = 2
 ```
-
-Lower values replace a failed node sooner, and also replace a node that is restarting or briefly unreachable.
 
 ## Placement groups
 

@@ -1,9 +1,9 @@
 # Copyright IBM Corp. 2026
 # SPDX-License-Identifier: MPL-2.0
 
-output "vault_load_balancer_names" {
-  value       = ibm_is_lb.vault_lb[*].hostname
-  description = "The DNS names of the load balancers, one for each zone."
+output "vault_load_balancer_name" {
+  value       = ibm_is_lb.vault_lb.hostname
+  description = "The DNS name of the load balancer."
 }
 
 output "vault_load_balancer_security_group_id" {
@@ -14,14 +14,20 @@ output "vault_load_balancer_security_group_id" {
 output "vault_cli_config" {
   description = "Environment variables to configure the Vault CLI"
   value       = <<-EOF
-    %{if var.create_vault_dns_record~}
-    export VAULT_ADDR=https://${var.vault_fqdn}:${var.vault_port_api}
-    %{else~}
-    export VAULT_ADDR=https://${ibm_is_lb.vault_lb[0].hostname}:${var.vault_port_api}
-    %{endif~}
+    export VAULT_ADDR=https://${ibm_is_lb.vault_lb.hostname}:${var.vault_port_api}
     export VAULT_TLS_SERVER_NAME=${var.vault_fqdn}
     export VAULT_CACERT=<path/to/ca-certificate>
   EOF
+}
+
+output "vault_cluster_pool_id" {
+  description = "ID of the Vault cluster port (8201) pool"
+  value       = var.enable_vault_cluster_port_listener ? ibm_is_lb_pool.vault_cluster[0].pool_id : null
+}
+
+output "vault_cluster_listener_id" {
+  description = "ID of the Vault cluster port (8201) listener"
+  value       = var.enable_vault_cluster_port_listener ? ibm_is_lb_listener.vault_cluster[0].listener_id : null
 }
 
 output "crypto_inventory" {
@@ -39,7 +45,7 @@ output "crypto_inventory" {
     }
     load_balancer = {
       type            = "application"
-      scheme          = "internal"
+      scheme          = lower(var.load_balancing_scheme)
       tls_termination = "passthrough"
     }
     tls_material = {

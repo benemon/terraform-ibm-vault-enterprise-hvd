@@ -19,7 +19,9 @@ module "default_example" {
   # Networking
   #------------------------------------------------------------------------------
   net_vpc_id                         = var.net_vpc_id
+  load_balancing_scheme              = var.load_balancing_scheme
   net_vault_subnet_ids               = var.net_vault_subnet_ids
+  net_lb_subnet_ids                  = var.net_lb_subnet_ids
   net_ingress_lb_cidr_blocks         = var.net_ingress_lb_cidr_blocks
   net_ingress_vault_cidr_blocks      = var.net_ingress_vault_cidr_blocks
   net_ingress_ssh_cidr_blocks        = var.net_ingress_ssh_cidr_blocks

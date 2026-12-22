@@ -8,7 +8,3 @@ output "vault_cli_config" {
     ${module.default_example.vault_cli_config}
   EOF
 }
-
-output "vault_load_balancer_names" {
-  value = module.default_example.vault_load_balancer_names
-}

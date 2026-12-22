@@ -17,7 +17,7 @@ If you see `could not start clustered storage: HeartbeatTimeout is too low`, ens
 
 ### Nodes do not join
 
-Nodes join through the load balancers, which serve no traffic for a few minutes after `terraform apply` returns. Until one node has been initialized with `vault operator init`, every join attempt fails and is retried; `failed to get raft challenge` in the Vault log is expected then.
+Nodes join each other directly on the API port. Until one node has been initialized with `vault operator init`, every join attempt fails and is retried; `failed to get raft challenge` in the Vault log is expected then.
 
 If nodes still do not join after initialization, check the following.
 - `vault_fqdn` is a name in the TLS certificate.
@@ -26,8 +26,10 @@ If nodes still do not join after initialization, check the following.
 ### Volume mount failures
 
 The install script finds its data and audit volumes through the instance metadata service and waits up to a minute for each device. If you see `No volume attachment found` or `did not appear`, check the following.
-- The instance metadata service is enabled on the instance. The module's instance templates enable it.
+- The instance metadata service is enabled on the instance. The module enables it.
 - A custom image presents VPC block storage as `virtio` devices under `/dev/disk/by-id`.
+
+A volume that already holds a file system is mounted as it is. To start a node with empty storage, replace its volumes as well as its instance.
 
 ### PKCS #11 seal failures
 
@@ -35,9 +37,13 @@ The install script finds its data and audit volumes through the instance metadat
 - `error logging in to HSM: pkcs11: 0xA0: CKR_PIN_INCORRECT` - the secret named by `sm_vault_seal_pin_crn` is not the PIN of the keystore user.
 - A connection error to the keystore - check `vault_seal_pkcs11_endpoint` and that the API key in `sm_vault_seal_api_key_crn` belongs to a service ID with access to the Key Protect Dedicated instance.
 
-### A node is replaced unexpectedly
+### `terraform apply` stops on a load balancer pool member
 
-An instance group deletes a node that fails its load balancer health check for `health_check_interval` x `health_check_retries` seconds. Check that the load balancer security group can reach the Vault instances on `vault_port_api`, and see "Health checks replace nodes" in the README.
+IBM Cloud applies load balancer changes one at a time. If an apply stops with `context deadline exceeded` on a pool member, run it again; it carries on from where it stopped.
+
+### Audit logs show the load balancer's address
+
+Vault takes the client address from the PROXY protocol header only for connections from the subnets in `net_lb_subnet_ids`. Check that the load balancer is on those subnets.
 
 ## Debug Resources
 

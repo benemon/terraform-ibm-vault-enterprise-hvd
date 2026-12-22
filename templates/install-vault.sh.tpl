@@ -93,7 +93,7 @@ EOF
   curl -sS --fail --config - "$METADATA_URL/metadata/v1/instance/volume_attachments?version=$METADATA_VERSION" > /run/vault-volume-attachments.json <<EOF
 header = "Authorization: Bearer $metadata_token"
 EOF
-  INSTANCE_ID="$(jq -r .id /run/vault-instance.json)"
+  NODE_NAME="$(jq -r .name /run/vault-instance.json)"
   AVAILABILITY_ZONE="$(jq -r .zone.name /run/vault-instance.json)"
   PRIVATE_IP="$(hostname -I | awk '{print $1}')"
 
@@ -165,8 +165,8 @@ function checksum_verify {
 function install_vault_binary {
   local os_arch="$1"
   log "INFO" "Deploying Vault Enterprise binary to $VAULT_DIR_BIN unzip and set permissions"
-  sudo unzip "$${PRODUCT}"_"$${VAULT_VERSION}"_"$${OS_ARCH}".zip  vault -d $VAULT_DIR_BIN
-  sudo unzip "$${PRODUCT}"_"$${VAULT_VERSION}"_"$${OS_ARCH}".zip -x vault -d $VAULT_DIR_LICENSE
+  sudo unzip -o "$${PRODUCT}"_"$${VAULT_VERSION}"_"$${OS_ARCH}".zip  vault -d $VAULT_DIR_BIN
+  sudo unzip -o "$${PRODUCT}"_"$${VAULT_VERSION}"_"$${OS_ARCH}".zip -x vault -d $VAULT_DIR_LICENSE
   sudo rm -f "$${PRODUCT}"_"$${VAULT_VERSION}"_"$${OS_ARCH}".zip
 
 	# Set the permissions for the Vault binary
@@ -462,6 +462,8 @@ listener "tcp" {
 
   tls_require_and_verify_client_cert = ${vault_tls_require_and_verify_client_cert}
   tls_disable_client_certs           = ${vault_tls_disable_client_certs}
+  proxy_protocol_behavior            = "allow_authorized"
+  proxy_protocol_authorized_addrs    = "${join(",", proxy_protocol_authorized_addrs)}"
 %{ if vault_tls_min_version != "" ~}
   tls_min_version                    = "${vault_tls_min_version}"
 %{ endif ~}
@@ -472,7 +474,7 @@ listener "tcp" {
 
 storage "raft" {
   path                   = "$VAULT_DIR_DATA"
-  node_id                = "$INSTANCE_ID"
+  node_id                = "$NODE_NAME"
   performance_multiplier = ${vault_raft_performance_multiplier}
 
   autopilot_redundancy_zone = "$AVAILABILITY_ZONE"
@@ -625,8 +627,8 @@ function prepare_disk() {
   local device_label="$3"
   log "DEBUG" "prepare_disk - device_label; $${device_label}"
 
-  # An instance group names each volume after the template's attachment name plus a suffix, and the guest sees
-  # the first 20 characters of the attachment's device ID.
+  # Volumes are named <attachment_name>-<prefix>-<n>, and the guest sees the first 20 characters of the
+  # attachment's device ID.
   local attachment_device_id=$(jq -r --arg name "$${attachment_name}-" '.volume_attachments[] | select(.volume.name | startswith($name)) | .device.id // empty' /run/vault-volume-attachments.json)
   if [[ -z "$${attachment_device_id}" ]]; then
     log "ERROR" "No volume attachment found for $${attachment_name}"
@@ -648,8 +650,11 @@ function prepare_disk() {
 
   mkdir -p $device_mountpoint
 
-  # exclude quotes on device_label or formatting will fail
-  mkfs.ext4 -m 0 -E lazy_itable_init=0,lazy_journal_init=0 -L $device_label $${device_id}
+  # The volumes outlive the instance. A volume that already holds a file system keeps it.
+  if [[ -z "$(blkid -o value -s TYPE $${device_id} || true)" ]]; then
+    # exclude quotes on device_label or formatting will fail
+    mkfs.ext4 -m 0 -E lazy_itable_init=0,lazy_journal_init=0 -L $device_label $${device_id}
+  fi
 
   echo "LABEL=$device_label $device_mountpoint ext4 defaults 0 2" >> /etc/fstab
 
@@ -680,6 +685,9 @@ main() {
 
   log "INFO" "Creating directories for Vault config and data"
   directory_create
+
+  # A volume kept from an earlier instance carries that instance's numeric owner.
+  chown -R $VAULT_USER:$VAULT_GROUP "${vault_dir_home}" "${vault_dir_logs}"
 
   log "INFO" "Verifying checksum function"
   checksum_verify $OS_ARCH

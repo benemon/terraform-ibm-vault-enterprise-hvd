@@ -2,18 +2,26 @@
 # SPDX-License-Identifier: MPL-2.0
 
 mock_provider "ibm" {
-  mock_data "ibm_is_subnet" {
-    defaults = {
-      zone            = "eu-gb-1"
-      crn             = "crn:v1:bluemix:public:is:eu-gb-1:a/0123456789abcdef0123456789abcdef::subnet:0000-00000000-0000-0000-0000-000000000001"
-      ipv4_cidr_block = "10.0.1.0/24"
-    }
-  }
-
+  # The startup script takes the node API key and the nodes' reserved addresses, which are known after apply.
   mock_resource "ibm_iam_service_api_key" {
     override_during = plan
     defaults = {
       apikey = "mock-api-key"
+    }
+  }
+
+  mock_resource "ibm_is_subnet_reserved_ip" {
+    override_during = plan
+    defaults = {
+      address     = "10.0.1.10"
+      reserved_ip = "0000-00000000-0000-0000-0000-0000000000aa"
+    }
+  }
+
+  mock_data "ibm_is_subnet" {
+    defaults = {
+      zone            = "eu-gb-1"
+      ipv4_cidr_block = "10.0.1.0/24"
     }
   }
 
@@ -37,6 +45,7 @@ variables {
   vault_seal_pkcs11_endpoint    = "dddddddd-0000-0000-0000-000000000001.p11.private.eu-gb.kms.appdomain.cloud:50011"
   net_vpc_id                    = "r018-00000000-0000-0000-0000-000000000000"
   net_vault_subnet_ids          = ["0000-00000000-0000-0000-0000-000000000001"]
+  net_lb_subnet_ids             = ["0000-00000000-0000-0000-0000-000000000004"]
   vm_image_id                   = "r018-00000000-0000-0000-0000-000000000001"
   vm_ssh_key_ids                = ["r018-00000000-0000-0000-0000-000000000002"]
 }

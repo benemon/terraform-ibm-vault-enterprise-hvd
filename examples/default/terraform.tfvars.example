@@ -1,0 +1,50 @@
+#------------------------------------------------------------------------------
+# Common
+#------------------------------------------------------------------------------
+friendly_name_prefix = "<example>"
+resource_group_id    = "<0123456789abcdef0123456789abcdef>"
+vault_fqdn           = "<vault-ibm-eu-gb.domain.tld>" # Must match TLS cert SAN entry
+
+create_vault_dns_record    = true
+dns_services_instance_guid = "<00000000-0000-0000-0000-000000000000>" # must exist
+dns_zone_id                = "<domain.tld:00000000-0000-0000-0000-000000000000>" # must have the VPC as a permitted network
+
+#------------------------------------------------------------------------------
+# Networking
+#------------------------------------------------------------------------------
+net_vpc_id = "<r018-00000000-0000-0000-0000-000000000000>"
+
+net_vault_subnet_ids = [
+  "<0787-00000000-0000-0000-0000-000000000001>",
+  "<0797-00000000-0000-0000-0000-000000000002>",
+  "<07a7-00000000-0000-0000-0000-000000000003>"
+]
+
+net_ingress_lb_cidr_blocks         = ["<10.0.0.0/8>"]
+net_ingress_vault_cidr_blocks      = ["<10.0.0.0/8>"]
+net_ingress_ssh_cidr_blocks        = []
+net_ingress_ssh_security_group_ids = ["<r018-00000000-0000-0000-0000-000000000004>"] # bastion security group
+
+
+#------------------------------------------------------------------------------
+# IBM Cloud Secrets Manager installation secrets and Key Protect Dedicated unseal keystore
+#------------------------------------------------------------------------------
+sm_vault_license_crn          = "<crn:v1:bluemix:public:secrets-manager:eu-gb:a/0123456789abcdef0123456789abcdef:00000000-0000-0000-0000-000000000000:secret:00000000-0000-0000-0000-000000000001>"
+sm_vault_tls_crn              = "<crn:v1:bluemix:public:secrets-manager:eu-gb:a/0123456789abcdef0123456789abcdef:00000000-0000-0000-0000-000000000000:secret:00000000-0000-0000-0000-000000000002>"
+sm_vault_secret_group_id      = "<00000000-0000-0000-0000-000000000005>"
+vault_seal_pkcs11_keystore_id = "<00000000-0000-0000-0000-000000000006>"
+vault_seal_pkcs11_endpoint    = "<00000000-0000-0000-0000-000000000007.p11.private.eu-gb.kms.appdomain.cloud:50011>"
+sm_vault_seal_pin_crn         = "<crn:v1:bluemix:public:secrets-manager:eu-gb:a/0123456789abcdef0123456789abcdef:00000000-0000-0000-0000-000000000000:secret:00000000-0000-0000-0000-000000000003>"
+sm_vault_seal_api_key_crn     = "<crn:v1:bluemix:public:secrets-manager:eu-gb:a/0123456789abcdef0123456789abcdef:00000000-0000-0000-0000-000000000000:secret:00000000-0000-0000-0000-000000000004>"
+
+#------------------------------------------------------------------------------
+# Compute
+#------------------------------------------------------------------------------
+vm_image_id                  = "<r018-00000000-0000-0000-0000-000000000008>"
+vm_ssh_key_ids               = ["<r018-00000000-0000-0000-0000-000000000009>"]
+vm_volume_encryption_key_crn = "<crn:v1:bluemix:public:kms:eu-gb:a/0123456789abcdef0123456789abcdef:00000000-0000-0000-0000-000000000000:key:00000000-0000-0000-0000-00000000000a>"
+
+#------------------------------------------------------------------------------
+# Required: specify your IBM Cloud region for deployment
+#------------------------------------------------------------------------------
+region = "<region>"

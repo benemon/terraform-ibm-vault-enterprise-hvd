@@ -1,0 +1,222 @@
+# Vault Enterprise HVD on IBM Cloud VPC
+
+Terraform module aligned with HashiCorp Validated Designs (HVD) to deploy Vault Enterprise on IBM Cloud using VPC virtual server instances. This module deploys Vault Enterprise with integrated storage.
+
+## Prerequisites
+
+This module requires the following to already be in place in IBM Cloud:
+
+* A [VPC](https://cloud.ibm.com/docs/vpc?topic=vpc-about-vpc) with the following:
+  * [3 subnet(s)](https://cloud.ibm.com/docs/vpc?topic=vpc-about-networking-for-vpc) in distinct zones
+  * [Public gateway(s)](https://cloud.ibm.com/docs/vpc?topic=vpc-about-public-gateways) to support product installation and OS patching
+* A [Key Protect Dedicated](https://cloud.ibm.com/docs/key-protect?topic=key-protect-pkcs11-manage-keystore) PKCS #11 keystore to support auto-unseal, with the PIN of its user and the API key of a service ID that can use it
+* TLS certificate with intermediate certs, certificate private key and CA certificate (required for privately signed cert)
+* A [Secrets Manager](https://cloud.ibm.com/docs/secrets-manager) instance with one secret group holding the initial secrets: product license, TLS certificate material as one imported certificate, keystore PIN and API key
+* (Optional) A [DNS Services](https://cloud.ibm.com/docs/dns-svcs) private zone, with the VPC as a permitted network, if using `create_vault_dns_record`
+* IBM Cloud API credentials for Terraform to deploy:
+  * VPC instance groups, instance templates and a placement group
+  * An IAM service ID, its access policy and API key
+  * VPC application load balancers, listeners and pools
+  * VPC security groups and security group rules
+
+The `terraform-ibm-prereqs` module creates all of these.
+
+## Supported operating systems
+
+| Distribution | Architecture |
+|--------------|--------------|
+| Ubuntu 24.04 LTS | amd64 |
+
+The IBM Key Protect PKCS #11 library is published for Linux on amd64 only.
+
+## Differences from the AWS module
+
+| Topic | AWS module | This module |
+| --- | --- | --- |
+| Node pool | One Auto Scaling group over all zones | One instance group for each subnet in `net_vault_subnet_ids` |
+| Load balancer | One Network Load Balancer | One private Application Load Balancer for each zone. An IBM Cloud load balancer serves one instance group |
+| Name for the cluster | Route 53 alias record | DNS Services global load balancer over the load balancers (`create_vault_dns_record`) |
+| Cluster join | Cloud auto-join | `retry_join` through each load balancer. Vault has no auto-join provider for IBM Cloud VPC |
+| Auto-unseal | AWS KMS | PKCS #11 against Key Protect Dedicated. Needs a Vault HSM build (`+ent.hsm`) |
+| Node identity | Instance role | An API key for a service ID that can read one Secrets Manager secret group, passed in the instance user data |
+| Cluster port through the load balancer | `enable_vault_cluster_port_listener` | Not available. An instance group manages one load balancer pool on one port |
+| Public load balancer | `load_balancing_scheme = "EXTERNAL"` | Not available |
+| Health check | `sys/health` with query parameters | `sys/health` with a list of accepted status codes. The load balancer percent-encodes `=` in a query string |
+| Boot volume | `vm_boot_disk_configuration` | The image's boot volume, encrypted with `vm_volume_encryption_key_crn`. No size or type input |
+| Tags | `resource_tags` map on every resource, instances and volumes included | `resource_tags` list on the resources that accept tags. Instance templates, and so the instances and volumes created from them, do not |
+| Operating system | Ubuntu, RHEL, Amazon Linux 2023, CentOS; amd64 and arm64 | Ubuntu on amd64 |
+| Snapshot bucket access | `vault_snapshots_bucket_arn` grants the instance role access | Vault needs HMAC credentials to write to Object Storage; see [`examples/snapshots`](./examples/snapshots) |
+
+## Health checks replace nodes
+
+An instance group deletes a member that was healthy and then fails its load balancer health check, and creates a new one in the same zone. The member's data and audit volumes are deleted with it.
+
+The health check therefore accepts every status code Vault returns, including sealed and standby, so that only a node the load balancer cannot reach is replaced. With the defaults that takes about 150 seconds (`health_check_interval` x `health_check_retries`).
+
+If every node becomes unreachable from its load balancer for that long, for example after a security group change, every node and every copy of the data is replaced. Configure automated snapshots (see [`examples/snapshots`](./examples/snapshots)) so that the cluster can be restored.
+
+## Cryptography and post-quantum readiness
+
+### Settings
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `vault_tls_min_version` | `null` (Vault's built-in default) | Minimum TLS version on the Vault API listener: `tls12` or `tls13` |
+| `vault_tls_cipher_suites` | `null` (Vault's built-in defaults) | TLS 1.2 cipher suites on the Vault API listener. No effect on TLS 1.3 |
+| `vault_tls_enforce_strong_keys` | `false` | Stop the startup script before Vault starts when the boot-time certificate check finds an issue, instead of logging a warning |
+
+With these variables unset, the rendered Vault configuration is unchanged.
+
+**Upgrading:** Existing instances keep running the startup script they booted with. An instance group applies a new instance template only to instances it creates, so replace instances to apply these settings.
+
+### Secret handling
+
+The instance user data holds one credential: the API key the node uses to read its secret group. The license, TLS private key, keystore PIN and keystore API key are read from Secrets Manager at boot over its private endpoint and are not in the user data or in this module's state.
+
+## Deployment
+
+Upon first deployment, Vault servers start in an uninitialized, sealed state. An operator must then connect to one node to initialize Vault. The other nodes join through the load balancers. With the `pkcs11` seal, the Vault nodes will automatically unseal upon initialization. If the Shamir seal is used, the operator must manually unseal each node.
+
+The load balancers take a few minutes to become active after `terraform apply` returns.
+
+### Next steps
+
+* <https://developer.hashicorp.com/vault/tutorials/day-one-raft/raft-deployment-guide#check-the-status-of-vault>
+* <https://developer.hashicorp.com/vault/tutorials/day-one-raft/raft-deployment-guide#initialize-vault>
+* <https://developer.hashicorp.com/vault/tutorials/day-one-raft/raft-deployment-guide#unseal-vault>
+* Configure automated snapshots with [`examples/snapshots`](./examples/snapshots)
+
+### Examples
+
+Example deployment scenarios can be found in the [`examples`](./examples) directory of this repo. These examples cover multiple capabilities of the module and are meant to serve as a starting point for operators.
+
+## Module support
+
+This open source software is maintained by the HashiCorp Technical Field Organization, independently of our enterprise products. While our Support Engineering team provides dedicated support for our enterprise offerings, this open source software is not included.
+
+* For help using this open source software, please engage your account team.
+* To report bugs/issues with this open source software, please open them directly against this code repository using the GitHub issues feature.
+
+Please note that there is no official Service Level Agreement (SLA) for support of this software as a HashiCorp customer. This software falls under the definition of Community Software/Versions in your Agreement. We appreciate your understanding and collaboration in improving our open source projects.
+
+<!-- BEGIN_TF_DOCS -->
+## Requirements
+
+| Name | Version |
+| ---- | ------- |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9 |
+| <a name="requirement_ibm"></a> [ibm](#requirement\_ibm) | >= 2.12.0 |
+
+## Providers
+
+| Name | Version |
+| ---- | ------- |
+| <a name="provider_ibm"></a> [ibm](#provider\_ibm) | >= 2.12.0 |
+
+## Resources
+
+| Name | Type |
+| ---- | ---- |
+| [ibm_dns_glb.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/dns_glb) | resource |
+| [ibm_dns_glb_monitor.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/dns_glb_monitor) | resource |
+| [ibm_dns_glb_pool.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/dns_glb_pool) | resource |
+| [ibm_iam_service_api_key.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_api_key) | resource |
+| [ibm_iam_service_id.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_id) | resource |
+| [ibm_iam_service_policy.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_policy) | resource |
+| [ibm_is_instance_group.main](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_instance_group) | resource |
+| [ibm_is_instance_template.main](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_instance_template) | resource |
+| [ibm_is_lb.vault_lb](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_lb) | resource |
+| [ibm_is_lb_listener.vault_api](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_lb_listener) | resource |
+| [ibm_is_lb_pool.vault_api](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_lb_pool) | resource |
+| [ibm_is_placement_group.main](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_placement_group) | resource |
+| [ibm_is_security_group.lb](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group) | resource |
+| [ibm_is_security_group.main](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group) | resource |
+| [ibm_is_security_group_rule.egress_all](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.egress_lb](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_ssh_cidr](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_ssh_sg_ids](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_vault_api](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_vault_api_cidr](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_vault_api_lb](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_vault_api_lb_cidr](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_vault_api_lb_dns_monitor](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_vault_api_lb_nodes](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_vault_api_lb_sg_ids](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_vault_api_sg_ids](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_security_group_rule.ingress_vault_cluster](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_security_group_rule) | resource |
+| [ibm_is_subnet.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/data-sources/is_subnet) | data source |
+
+## Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_net_vault_subnet_ids"></a> [net\_vault\_subnet\_ids](#input\_net\_vault\_subnet\_ids) | (required) The subnet IDs in the VPC to host the Vault servers in, one for each zone. Each subnet gets its own instance group and load balancer. | `list(string)` | n/a | yes |
+| <a name="input_net_vpc_id"></a> [net\_vpc\_id](#input\_net\_vpc\_id) | (required) The VPC ID to host the cluster in | `string` | n/a | yes |
+| <a name="input_resource_group_id"></a> [resource\_group\_id](#input\_resource\_group\_id) | (required) The ID of the resource group to create resources in | `string` | n/a | yes |
+| <a name="input_sm_vault_license_crn"></a> [sm\_vault\_license\_crn](#input\_sm\_vault\_license\_crn) | The CRN of the license secret in IBM Cloud Secrets Manager. Must be a Secrets Manager secret CRN (`crn:v1:bluemix:public:secrets-manager:<region>:a/<account-id>:<instance-guid>:secret:<secret-id>`). | `string` | n/a | yes |
+| <a name="input_sm_vault_secret_group_id"></a> [sm\_vault\_secret\_group\_id](#input\_sm\_vault\_secret\_group\_id) | (required) The ID of the Secrets Manager secret group holding every secret this module is given. The Vault nodes are granted read access to this group only. | `string` | n/a | yes |
+| <a name="input_sm_vault_tls_crn"></a> [sm\_vault\_tls\_crn](#input\_sm\_vault\_tls\_crn) | (required) The CRN of the imported certificate secret in IBM Cloud Secrets Manager holding the signed TLS certificate, its private key and, as the intermediate, the CA bundle. Must be in the same Secrets Manager instance as `sm_vault_license_crn`. | `string` | n/a | yes |
+| <a name="input_vault_fqdn"></a> [vault\_fqdn](#input\_vault\_fqdn) | Fully qualified domain name to use for joining peer nodes and optionally DNS | `string` | n/a | yes |
+| <a name="input_vm_image_id"></a> [vm\_image\_id](#input\_vm\_image\_id) | (required) Image ID for the instance templates. Ubuntu on amd64 is supported. | `string` | n/a | yes |
+| <a name="input_vm_ssh_key_ids"></a> [vm\_ssh\_key\_ids](#input\_vm\_ssh\_key\_ids) | (required) The machine SSH key IDs to use for the cluster nodes | `list(string)` | n/a | yes |
+| <a name="input_additional_package_names"></a> [additional\_package\_names](#input\_additional\_package\_names) | List of additional repository package names to install | `set(string)` | `[]` | no |
+| <a name="input_create_vault_dns_record"></a> [create\_vault\_dns\_record](#input\_create\_vault\_dns\_record) | Boolean to create a DNS Services global load balancer for `vault_fqdn` resolving to the load balancers. If `true`, `dns_services_instance_guid` and `dns_zone_id` are also required. | `bool` | `false` | no |
+| <a name="input_custom_startup_script_template"></a> [custom\_startup\_script\_template](#input\_custom\_startup\_script\_template) | Filename of a custom Vault Install script template to use in place of the built-in user\_data script. The file must exist within a directory named './templates' in your current working directory. | `string` | `null` | no |
+| <a name="input_dns_services_instance_guid"></a> [dns\_services\_instance\_guid](#input\_dns\_services\_instance\_guid) | GUID of the DNS Services instance holding the private zone. Required if `create_vault_dns_record` is `true`. | `string` | `null` | no |
+| <a name="input_dns_zone_id"></a> [dns\_zone\_id](#input\_dns\_zone\_id) | ID of the DNS Services private zone to create `vault_fqdn` in. The zone must have the VPC as a permitted network and `vault_fqdn` must be a name in it. Required if `create_vault_dns_record` is `true`. | `string` | `null` | no |
+| <a name="input_friendly_name_prefix"></a> [friendly\_name\_prefix](#input\_friendly\_name\_prefix) | Name prefix to use when naming cloud resources | `string` | `"vault"` | no |
+| <a name="input_health_check_interval"></a> [health\_check\_interval](#input\_health\_check\_interval) | Approximate amount of time, in seconds, between health checks of an individual member. The range is 5-60. An instance group deletes a member, and its volumes, once it fails `health_check_retries` checks in a row. | `number` | `30` | no |
+| <a name="input_health_check_retries"></a> [health\_check\_retries](#input\_health\_check\_retries) | Number of failed health checks in a row after which a member is unhealthy and its instance group replaces it. The range is 1-10. | `number` | `5` | no |
+| <a name="input_health_check_timeout"></a> [health\_check\_timeout](#input\_health\_check\_timeout) | Amount of time, in seconds, during which no response from a member means a failed health check. Must be less than `health_check_interval`. | `number` | `10` | no |
+| <a name="input_net_ingress_lb_cidr_blocks"></a> [net\_ingress\_lb\_cidr\_blocks](#input\_net\_ingress\_lb\_cidr\_blocks) | List of CIDR blocks to allow API access to Vault via Load Balancer. | `list(string)` | `[]` | no |
+| <a name="input_net_ingress_lb_security_group_ids"></a> [net\_ingress\_lb\_security\_group\_ids](#input\_net\_ingress\_lb\_security\_group\_ids) | List of security group IDs to allow API access to Vault via Load Balancer. | `list(string)` | `[]` | no |
+| <a name="input_net_ingress_ssh_cidr_blocks"></a> [net\_ingress\_ssh\_cidr\_blocks](#input\_net\_ingress\_ssh\_cidr\_blocks) | List of CIDR blocks to allow SSH access to Vault instances. | `list(string)` | `[]` | no |
+| <a name="input_net_ingress_ssh_security_group_ids"></a> [net\_ingress\_ssh\_security\_group\_ids](#input\_net\_ingress\_ssh\_security\_group\_ids) | List of security group IDs to allow SSH access to Vault instances. | `list(string)` | `[]` | no |
+| <a name="input_net_ingress_vault_cidr_blocks"></a> [net\_ingress\_vault\_cidr\_blocks](#input\_net\_ingress\_vault\_cidr\_blocks) | List of CIDR blocks to allow API access to Vault instances. | `list(string)` | `[]` | no |
+| <a name="input_net_ingress_vault_security_group_ids"></a> [net\_ingress\_vault\_security\_group\_ids](#input\_net\_ingress\_vault\_security\_group\_ids) | List of security group IDs to allow API access to Vault instances. | `list(string)` | `[]` | no |
+| <a name="input_node_count"></a> [node\_count](#input\_node\_count) | The number of nodes to create in the pool, spread evenly over `net_vault_subnet_ids`. | `number` | `6` | no |
+| <a name="input_placement_group_strategy"></a> [placement\_group\_strategy](#input\_placement\_group\_strategy) | The placement group strategy to use for the Vault nodes. Valid values are `host_spread` and `power_spread`. A `power_spread` group holds at most 4 instances and a `host_spread` group at most 12. | `string` | `"host_spread"` | no |
+| <a name="input_resource_tags"></a> [resource\_tags](#input\_resource\_tags) | A list of tags to assign to all resources that accept them. IBM Cloud stores tags in lowercase. | `list(string)` | `[]` | no |
+| <a name="input_sm_vault_seal_api_key_crn"></a> [sm\_vault\_seal\_api\_key\_crn](#input\_sm\_vault\_seal\_api\_key\_crn) | The CRN of the secret in IBM Cloud Secrets Manager holding the API key the PKCS #11 library uses to reach the keystore. Must be in the same Secrets Manager instance as `sm_vault_license_crn`. | `string` | `null` | no |
+| <a name="input_sm_vault_seal_pin_crn"></a> [sm\_vault\_seal\_pin\_crn](#input\_sm\_vault\_seal\_pin\_crn) | The CRN of the secret in IBM Cloud Secrets Manager holding the PIN of the keystore user. Must be in the same Secrets Manager instance as `sm_vault_license_crn`. | `string` | `null` | no |
+| <a name="input_stickiness_enabled"></a> [stickiness\_enabled](#input\_stickiness\_enabled) | Enable sticky sessions by client IP address for the load balancer. | `bool` | `true` | no |
+| <a name="input_systemd_dir"></a> [systemd\_dir](#input\_systemd\_dir) | Path to systemd directory for unit files | `string` | `"/lib/systemd/system"` | no |
+| <a name="input_vault_default_lease_ttl_duration"></a> [vault\_default\_lease\_ttl\_duration](#input\_vault\_default\_lease\_ttl\_duration) | The default lease TTL expressed as a time duration in hours, minutes and/or seconds (e.g. `4h30m10s`) | `string` | `"1h"` | no |
+| <a name="input_vault_dir_bin"></a> [vault\_dir\_bin](#input\_vault\_dir\_bin) | The bin directory for the Vault binary | `string` | `"/usr/bin"` | no |
+| <a name="input_vault_dir_config"></a> [vault\_dir\_config](#input\_vault\_dir\_config) | The directory for Vault server configuration file(s) | `string` | `"/etc/vault.d"` | no |
+| <a name="input_vault_dir_home"></a> [vault\_dir\_home](#input\_vault\_dir\_home) | The home directory for the Vault system user | `string` | `"/opt/vault"` | no |
+| <a name="input_vault_dir_logs"></a> [vault\_dir\_logs](#input\_vault\_dir\_logs) | Path to hold Vault file audit device logs | `string` | `"/var/log/vault"` | no |
+| <a name="input_vault_disable_mlock"></a> [vault\_disable\_mlock](#input\_vault\_disable\_mlock) | Disable the server from executing the `mlock` syscall | `bool` | `true` | no |
+| <a name="input_vault_enable_ui"></a> [vault\_enable\_ui](#input\_vault\_enable\_ui) | Enable the Vault UI | `bool` | `true` | no |
+| <a name="input_vault_group_name"></a> [vault\_group\_name](#input\_vault\_group\_name) | Name of group to own Vault files and processes | `string` | `"vault"` | no |
+| <a name="input_vault_max_lease_ttl_duration"></a> [vault\_max\_lease\_ttl\_duration](#input\_vault\_max\_lease\_ttl\_duration) | The max lease TTL expressed as a time duration in hours, minutes and/or seconds (e.g. `4h30m10s`) | `string` | `"768h"` | no |
+| <a name="input_vault_plugin_urls"></a> [vault\_plugin\_urls](#input\_vault\_plugin\_urls) | (optional list) List of Vault plugin fully qualified URLs (example ["https://releases.hashicorp.com/terraform-provider-oraclepaas/1.5.3/terraform-provider-oraclepaas_1.5.3_linux_amd64.zip"] for deployment to Vault plugins directory) | `list(string)` | `[]` | no |
+| <a name="input_vault_port_api"></a> [vault\_port\_api](#input\_vault\_port\_api) | The port the Vault API will listen on | `string` | `"8200"` | no |
+| <a name="input_vault_port_cluster"></a> [vault\_port\_cluster](#input\_vault\_port\_cluster) | The port the Vault cluster port will listen on | `string` | `"8201"` | no |
+| <a name="input_vault_raft_performance_multiplier"></a> [vault\_raft\_performance\_multiplier](#input\_vault\_raft\_performance\_multiplier) | Raft performance multiplier value. Defaults to 5, which is the default Vault value. | `number` | `5` | no |
+| <a name="input_vault_seal_pkcs11_endpoint"></a> [vault\_seal\_pkcs11\_endpoint](#input\_vault\_seal\_pkcs11\_endpoint) | The PKCS #11 endpoint, as host and port, of the Key Protect Dedicated instance holding the keystore | `string` | `null` | no |
+| <a name="input_vault_seal_pkcs11_keystore_id"></a> [vault\_seal\_pkcs11\_keystore\_id](#input\_vault\_seal\_pkcs11\_keystore\_id) | The ID of the Key Protect Dedicated PKCS #11 keystore to use for Vault auto-unseal | `string` | `null` | no |
+| <a name="input_vault_seal_pkcs11_library_version"></a> [vault\_seal\_pkcs11\_library\_version](#input\_vault\_seal\_pkcs11\_library\_version) | The release of the IBM Key Protect PKCS #11 library (`IBM-Cloud/key-protect-pkcs11`) to install | `string` | `"0.1.1"` | no |
+| <a name="input_vault_seal_type"></a> [vault\_seal\_type](#input\_vault\_seal\_type) | The seal type to use for Vault. With `shamir`, auto-unseal is disabled: every node, including nodes the instance groups create or replace, starts sealed and must be unsealed manually. | `string` | `"pkcs11"` | no |
+| <a name="input_vault_telemetry_config"></a> [vault\_telemetry\_config](#input\_vault\_telemetry\_config) | Enable telemetry for Vault | `map(string)` | `null` | no |
+| <a name="input_vault_tls_cipher_suites"></a> [vault\_tls\_cipher\_suites](#input\_vault\_tls\_cipher\_suites) | TLS 1.2 cipher suites accepted by the Vault API listener. Leave `null` to keep Vault's built-in defaults. Has no effect on TLS 1.3 connections. The CNSA 1.0 suites are `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384` and `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`. | `list(string)` | `null` | no |
+| <a name="input_vault_tls_disable_client_certs"></a> [vault\_tls\_disable\_client\_certs](#input\_vault\_tls\_disable\_client\_certs) | Disable client authentication for the Vault listener. Must be enabled when tls auth method is used. | `bool` | `true` | no |
+| <a name="input_vault_tls_enforce_strong_keys"></a> [vault\_tls\_enforce\_strong\_keys](#input\_vault\_tls\_enforce\_strong\_keys) | Stop the startup script before Vault starts when the TLS certificate, its chain or the CA bundle uses an algorithm below CNSA 1.0 (RSA keys under 3072 bits, EC curves other than P-384 or P-521, Ed25519 or Ed448 keys, SHA-1 or MD5 signatures), or when the private key does not match the certificate. When `false`, these findings are logged as warnings only. | `bool` | `false` | no |
+| <a name="input_vault_tls_min_version"></a> [vault\_tls\_min\_version](#input\_vault\_tls\_min\_version) | Minimum TLS version accepted by the Vault API listener. Valid values are `tls12` and `tls13`. Leave `null` to keep Vault's built-in default. `tls13` is required for hybrid post-quantum key exchange. | `string` | `null` | no |
+| <a name="input_vault_tls_require_and_verify_client_cert"></a> [vault\_tls\_require\_and\_verify\_client\_cert](#input\_vault\_tls\_require\_and\_verify\_client\_cert) | Require a client to present a client certificate that validates against system CAs | `bool` | `false` | no |
+| <a name="input_vault_user_name"></a> [vault\_user\_name](#input\_vault\_user\_name) | Name of system user to own Vault files and processes | `string` | `"vault"` | no |
+| <a name="input_vault_version"></a> [vault\_version](#input\_vault\_version) | The version of Vault to use. The `pkcs11` seal type needs an HSM build (`+ent.hsm`). | `string` | `"2.2.3+ent.hsm"` | no |
+| <a name="input_vm_profile"></a> [vm\_profile](#input\_vm\_profile) | The machine type to use for the Vault nodes | `string` | `"bx2-2x8"` | no |
+| <a name="input_vm_vault_audit_disk_configuration"></a> [vm\_vault\_audit\_disk\_configuration](#input\_vm\_vault\_audit\_disk\_configuration) | The disk (block storage volume) configuration to use for the Vault nodes | <pre>object(<br/>    {<br/>      volume_profile = string<br/>      volume_size    = number<br/>    }<br/>  )</pre> | <pre>{<br/>  "volume_profile": "general-purpose",<br/>  "volume_size": 50<br/>}</pre> | no |
+| <a name="input_vm_vault_data_disk_configuration"></a> [vm\_vault\_data\_disk\_configuration](#input\_vm\_vault\_data\_disk\_configuration) | The disk (block storage volume) configuration to use for the Vault nodes | <pre>object(<br/>    {<br/>      volume_profile = string<br/>      volume_size    = number<br/>      volume_iops    = number<br/>    }<br/>  )</pre> | <pre>{<br/>  "volume_iops": null,<br/>  "volume_profile": "general-purpose",<br/>  "volume_size": 100<br/>}</pre> | no |
+| <a name="input_vm_volume_encryption_key_crn"></a> [vm\_volume\_encryption\_key\_crn](#input\_vm\_volume\_encryption\_key\_crn) | The CRN of the Key Protect root key to encrypt the boot, data and audit volumes with. Leave null to use provider-managed encryption. | `string` | `null` | no |
+
+## Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| <a name="output_crypto_inventory"></a> [crypto\_inventory](#output\_crypto\_inventory) | Cryptographic settings and key/certificate references used by this deployment (no secret values). |
+| <a name="output_vault_cli_config"></a> [vault\_cli\_config](#output\_vault\_cli\_config) | Environment variables to configure the Vault CLI |
+| <a name="output_vault_load_balancer_names"></a> [vault\_load\_balancer\_names](#output\_vault\_load\_balancer\_names) | The DNS names of the load balancers, one for each zone. |
+| <a name="output_vault_load_balancer_security_group_id"></a> [vault\_load\_balancer\_security\_group\_id](#output\_vault\_load\_balancer\_security\_group\_id) | The ID of the load balancer security group. Allow ingress to this group on 8200 (or specified `var.vault_port_api`) to access Vault through the LB. |
+<!-- END_TF_DOCS -->

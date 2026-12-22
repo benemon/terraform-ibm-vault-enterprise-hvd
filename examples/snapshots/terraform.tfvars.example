@@ -1,0 +1,14 @@
+#------------------------------------------------------------------------------
+# Snapshots
+#------------------------------------------------------------------------------
+sm_vault_snapshot_hmac_key_crn = "<crn:v1:bluemix:public:secrets-manager:eu-gb:a/0123456789abcdef0123456789abcdef:00000000-0000-0000-0000-000000000000:secret:00000000-0000-0000-0000-000000000001>"
+snapshot_bucket_name           = "<example-snapshot-eu-gb-00000000>"
+
+#------------------------------------------------------------------------------
+# Required: your IBM Cloud region and how to reach Vault
+#------------------------------------------------------------------------------
+region             = "<region>"
+vault_address      = "<https://vault-ibm-eu-gb.domain.tld:8200>"
+vault_fqdn         = "<vault-ibm-eu-gb.domain.tld>"
+vault_ca_cert_file = "<path/to/ca-certificate>"
+# vault_token: set TF_VAR_vault_token in the environment

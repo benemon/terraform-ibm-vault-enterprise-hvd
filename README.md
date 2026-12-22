@@ -26,7 +26,8 @@ The `terraform-ibm-prereqs` module creates all of these except the DNS Services 
 
 | Distribution | Architecture | Image source |
 |--------------|--------------|--------------|
-| Ubuntu 24.04 LTS | amd64 | IBM stock image, supplied as `vm_image_id` |
+| Ubuntu 24.04 LTS, 26.04 LTS | amd64 | IBM stock image, supplied as `vm_image_id` |
+| Red Hat Enterprise Linux 10 | amd64 | IBM stock image, supplied as `vm_image_id` |
 
 ## Architecture
 
@@ -50,6 +51,14 @@ terraform apply -replace='module.vault.ibm_is_instance.main[4]'
 The new instance has the same name, address and volumes, so it starts as the same Raft node with its data. Replace one node at a time and wait for it to rejoin.
 
 A running instance keeps the startup script it booted with. Changes to the module's inputs reach a node only when it is replaced, so roll a change through the cluster with `-replace`, one instance at a time.
+
+A change to `vm_image_id` plans the replacement of every instance at once. Apply it to one instance at a time:
+
+```shell
+terraform apply -target='module.vault.ibm_is_instance.main[4]'
+```
+
+A volume keeps its data when the replacement runs a different distribution.
 
 ## Changing the number of nodes
 
@@ -148,10 +157,13 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 
 | Name | Type |
 | ---- | ---- |
+| [ibm_cis_dns_record.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/cis_dns_record) | resource |
 | [ibm_dns_resource_record.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/dns_resource_record) | resource |
 | [ibm_iam_service_api_key.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_api_key) | resource |
 | [ibm_iam_service_id.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_id) | resource |
+| [ibm_iam_service_id.vault_snapshot](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_id) | resource |
 | [ibm_iam_service_policy.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_policy) | resource |
+| [ibm_iam_service_policy.vault_snapshot](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_policy) | resource |
 | [ibm_is_instance.main](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_instance) | resource |
 | [ibm_is_lb.vault_lb](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_lb) | resource |
 | [ibm_is_lb_listener.vault_api](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_lb_listener) | resource |
@@ -180,6 +192,8 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 | [ibm_is_subnet_reserved_ip.main](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_subnet_reserved_ip) | resource |
 | [ibm_is_volume.vault_audit](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_volume) | resource |
 | [ibm_is_volume.vault_data](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_volume) | resource |
+| [ibm_resource_key.vault_snapshot](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/resource_key) | resource |
+| [ibm_sm_arbitrary_secret.vault_snapshot_hmac_key](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/sm_arbitrary_secret) | resource |
 | [ibm_is_subnet.lb](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/data-sources/is_subnet) | data source |
 | [ibm_is_subnet.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/data-sources/is_subnet) | data source |
 
@@ -198,7 +212,12 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 | <a name="input_vm_image_id"></a> [vm\_image\_id](#input\_vm\_image\_id) | (required) Image ID for the Vault instances. Ubuntu on amd64 is supported. | `string` | n/a | yes |
 | <a name="input_vm_ssh_key_ids"></a> [vm\_ssh\_key\_ids](#input\_vm\_ssh\_key\_ids) | (required) The machine SSH key IDs to use for the cluster nodes | `list(string)` | n/a | yes |
 | <a name="input_additional_package_names"></a> [additional\_package\_names](#input\_additional\_package\_names) | List of additional repository package names to install | `set(string)` | `[]` | no |
+| <a name="input_cis_domain_id"></a> [cis\_domain\_id](#input\_cis\_domain\_id) | ID of the Cloud Internet Services domain to create `vault_fqdn` in. `vault_fqdn` must be a name in it. Required if `create_vault_public_dns_record` is `true`. | `string` | `null` | no |
+| <a name="input_cis_instance_crn"></a> [cis\_instance\_crn](#input\_cis\_instance\_crn) | CRN of the Cloud Internet Services instance holding the public domain. Required if `create_vault_public_dns_record` is `true`. | `string` | `null` | no |
+| <a name="input_cos_instance_crn"></a> [cos\_instance\_crn](#input\_cos\_instance\_crn) | CRN of the Cloud Object Storage instance holding the snapshot bucket. Required if `create_vault_snapshot_hmac_key` is `true`. | `string` | `null` | no |
 | <a name="input_create_vault_dns_record"></a> [create\_vault\_dns\_record](#input\_create\_vault\_dns\_record) | Boolean to create a DNS Services CNAME record for `vault_fqdn` resolving to the Load Balancer DNS name. If `true`, `dns_services_instance_guid` and `dns_zone_id` are also required. | `bool` | `false` | no |
+| <a name="input_create_vault_public_dns_record"></a> [create\_vault\_public\_dns\_record](#input\_create\_vault\_public\_dns\_record) | Boolean to create a Cloud Internet Services CNAME record for `vault_fqdn` resolving to the Load Balancer DNS name. If `true`, `cis_instance_crn` and `cis_domain_id` are also required. | `bool` | `false` | no |
+| <a name="input_create_vault_snapshot_hmac_key"></a> [create\_vault\_snapshot\_hmac\_key](#input\_create\_vault\_snapshot\_hmac\_key) | Boolean to create HMAC credentials with write access to the snapshot bucket only and store them as a Secrets Manager secret in `sm_vault_secret_group_id`, for Vault automated snapshots. If `true`, `cos_instance_crn` and `snapshot_bucket_name` are also required. | `bool` | `false` | no |
 | <a name="input_custom_startup_script_template"></a> [custom\_startup\_script\_template](#input\_custom\_startup\_script\_template) | Filename of a custom Vault Install script template to use in place of the built-in user\_data script. The file must exist within a directory named './templates' in your current working directory. | `string` | `null` | no |
 | <a name="input_dns_services_instance_guid"></a> [dns\_services\_instance\_guid](#input\_dns\_services\_instance\_guid) | GUID of the DNS Services instance holding the private zone. Required if `create_vault_dns_record` is `true`. | `string` | `null` | no |
 | <a name="input_dns_zone_id"></a> [dns\_zone\_id](#input\_dns\_zone\_id) | ID of the DNS Services private zone to create `vault_fqdn` in. The zone must have the VPC as a permitted network and `vault_fqdn` must be a name in it. Required if `create_vault_dns_record` is `true`. | `string` | `null` | no |
@@ -220,6 +239,7 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 | <a name="input_resource_tags"></a> [resource\_tags](#input\_resource\_tags) | A list of tags to assign to all resources that accept them. IBM Cloud stores tags in lowercase. | `list(string)` | `[]` | no |
 | <a name="input_sm_vault_seal_api_key_crn"></a> [sm\_vault\_seal\_api\_key\_crn](#input\_sm\_vault\_seal\_api\_key\_crn) | The CRN of the secret in IBM Cloud Secrets Manager holding the API key the PKCS #11 library uses to reach the keystore. Must be in the same Secrets Manager instance as `sm_vault_license_crn`. | `string` | `null` | no |
 | <a name="input_sm_vault_seal_pin_crn"></a> [sm\_vault\_seal\_pin\_crn](#input\_sm\_vault\_seal\_pin\_crn) | The CRN of the secret in IBM Cloud Secrets Manager holding the PIN of the keystore user. Must be in the same Secrets Manager instance as `sm_vault_license_crn`. | `string` | `null` | no |
+| <a name="input_snapshot_bucket_name"></a> [snapshot\_bucket\_name](#input\_snapshot\_bucket\_name) | Name of the Cloud Object Storage bucket for Vault snapshots. Required if `create_vault_snapshot_hmac_key` is `true`. | `string` | `null` | no |
 | <a name="input_stickiness_enabled"></a> [stickiness\_enabled](#input\_stickiness\_enabled) | Enable sticky sessions by client IP address for the load balancer. | `bool` | `true` | no |
 | <a name="input_systemd_dir"></a> [systemd\_dir](#input\_systemd\_dir) | Path to systemd directory for unit files | `string` | `"/lib/systemd/system"` | no |
 | <a name="input_vault_default_lease_ttl_duration"></a> [vault\_default\_lease\_ttl\_duration](#input\_vault\_default\_lease\_ttl\_duration) | The default lease TTL expressed as a time duration in hours, minutes and/or seconds (e.g. `4h30m10s`) | `string` | `"1h"` | no |
@@ -262,4 +282,5 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 | <a name="output_vault_cluster_pool_id"></a> [vault\_cluster\_pool\_id](#output\_vault\_cluster\_pool\_id) | ID of the Vault cluster port (8201) pool |
 | <a name="output_vault_load_balancer_name"></a> [vault\_load\_balancer\_name](#output\_vault\_load\_balancer\_name) | The DNS name of the load balancer. |
 | <a name="output_vault_load_balancer_security_group_id"></a> [vault\_load\_balancer\_security\_group\_id](#output\_vault\_load\_balancer\_security\_group\_id) | The ID of the load balancer security group. Allow ingress to this group on 8200 (or specified `var.vault_port_api`) to access Vault through the LB. |
+| <a name="output_vault_snapshot_hmac_key_secret_crn"></a> [vault\_snapshot\_hmac\_key\_secret\_crn](#output\_vault\_snapshot\_hmac\_key\_secret\_crn) | CRN of the Secrets Manager secret holding the HMAC credentials for Vault automated snapshots. |
 <!-- END_TF_DOCS -->

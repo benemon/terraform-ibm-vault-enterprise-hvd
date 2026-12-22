@@ -18,6 +18,20 @@ dns_zone_id                = "<dns-zone-id>"
 
 > **Note:** Ensure `vault_fqdn` is a name in the zone (e.g., `vault.internal.example.com` in the zone `internal.example.com`) and that the zone has the VPC as a permitted network.
 
+### Public domain in Cloud Internet Services
+
+For a domain that Cloud Internet Services hosts:
+
+```hcl
+create_vault_public_dns_record = true
+cis_instance_crn               = "<cloud-internet-services-instance-crn>"
+cis_domain_id                  = "<domain-id>"
+```
+
+The record resolves to the load balancer's addresses, which are private when `load_balancing_scheme` is `INTERNAL`: clients inside the network reach Vault by the public name and nobody outside can.
+
+Use this or a private zone for a domain, not both. A private zone attached to the VPC answers for the whole domain there, so a name that exists only in the public domain does not resolve inside the VPC.
+
 For any other DNS service, create a CNAME record for `vault_fqdn` to the `vault_load_balancer_name` output.
 
 ## Public load balancer
@@ -59,7 +73,10 @@ vm_image_id = "<image-id>"
 
 | Distribution | Architecture |
 |--------------|--------------|
-| Ubuntu 24.04 LTS | amd64 |
+| Ubuntu 24.04 LTS, 26.04 LTS | amd64 |
+| Red Hat Enterprise Linux 10 | amd64 |
+
+IBM's Red Hat Enterprise Linux stock images run SELinux in permissive mode.
 
 ### Important notes
 
@@ -91,6 +108,16 @@ The TLS certificate, its private key and the CA bundle are one Secrets Manager s
 | `intermediate` | `ca.pem` | The CA bundle, when present |
 
 All values are PEM.
+
+### Certificate from a public authority
+
+`sm_vault_tls_crn` can name a Secrets Manager public certificate, which Secrets Manager orders and renews. The node then:
+
+* serves the certificate with the chain Secrets Manager stores in `certificate`
+* writes no `ca.pem`, and verifies the other nodes against the operating system's root certificates when it joins
+* checks Secrets Manager once a day, and replaces the files and reloads Vault when the certificate has been renewed
+
+The daily check is the `vault-tls-refresh` systemd timer. It requests an IAM token with the node's credentials, which the node keeps in `/etc/vault-iam-token-request`, readable by root only.
 
 ### Validation
 
@@ -182,6 +209,16 @@ placement_group_strategy = "power_spread"
 ## Automated snapshots
 
 Vault writes automated snapshots through the S3 API, which IBM Cloud Object Storage authenticates with HMAC credentials. Snapshots are configured in Vault after the cluster is initialized, so they are a second configuration: see [`examples/snapshots`](../examples/snapshots).
+
+The module creates the credentials for it on request: a service ID with the Writer role on the snapshot bucket only, and its HMAC credentials as a secret in the Vault secret group.
+
+```hcl
+create_vault_snapshot_hmac_key = true
+cos_instance_crn               = "<cloud-object-storage-instance-crn>"
+snapshot_bucket_name           = "<snapshot-bucket-name>"
+```
+
+Pass the `vault_snapshot_hmac_key_secret_crn` output to the snapshots example.
 
 ## Deployment troubleshooting
 

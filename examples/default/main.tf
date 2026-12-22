@@ -15,6 +15,10 @@ module "default_example" {
   dns_services_instance_guid = var.dns_services_instance_guid
   dns_zone_id                = var.dns_zone_id
 
+  create_vault_public_dns_record = var.create_vault_public_dns_record
+  cis_instance_crn               = var.cis_instance_crn
+  cis_domain_id                  = var.cis_domain_id
+
   #------------------------------------------------------------------------------
   # Networking
   #------------------------------------------------------------------------------
@@ -45,4 +49,11 @@ module "default_example" {
   vm_ssh_key_ids               = var.vm_ssh_key_ids
   vm_volume_encryption_key_crn = var.vm_volume_encryption_key_crn
   node_count                   = 3
+
+  #------------------------------------------------------------------------------
+  # Snapshots
+  #------------------------------------------------------------------------------
+  create_vault_snapshot_hmac_key = var.create_vault_snapshot_hmac_key
+  cos_instance_crn               = var.cos_instance_crn
+  snapshot_bucket_name           = var.snapshot_bucket_name
 }

@@ -6,7 +6,7 @@ It needs:
 
 * A Vault token allowed to write `sys/storage/raft/snapshot-auto/config`, set as `TF_VAR_vault_token`
 * Network access from where Terraform runs to the Vault API
-* A snapshot bucket and HMAC credentials for it in Secrets Manager, which the `terraform-ibm-prereqs` module creates with `create_snapshot_bucket` and `create_vault_snapshot_hmac_key`
+* A snapshot bucket, which the `terraform-ibm-prereqs` module creates with `create_snapshot_bucket`, and HMAC credentials for it in Secrets Manager, which the Vault module creates with `create_vault_snapshot_hmac_key`
 
 The HMAC credentials are read from Secrets Manager into this configuration's state and stored by Vault.
 

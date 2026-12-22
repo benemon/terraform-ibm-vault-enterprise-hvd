@@ -18,10 +18,11 @@ VAULT_GROUP="${vault_group_name}"
 PRODUCT="vault"
 VAULT_VERSION="${vault_version}"
 VERSION=$VAULT_VERSION
-REQUIRED_PACKAGES="unzip openssl jq curl gnupg%{ if vault_seal_type == "pkcs11" } libltdl7%{ endif }"
+REQUIRED_PACKAGES="unzip openssl jq curl"
 ADDITIONAL_PACKAGES="${additional_package_names}"
 METADATA_URL="http://api.metadata.cloud.ibm.com"
 METADATA_VERSION="2025-08-26"
+IAM_TOKEN_REQUEST="/etc/vault-iam-token-request"
 SM_URL="https://${sm_instance_guid}.private.${sm_region}.secrets-manager.appdomain.cloud"
 
 function log {
@@ -61,6 +62,9 @@ function detect_os_distro {
     "Ubuntu"*)
       OS_DISTRO_DETECTED="ubuntu"
       ;;
+    "Red Hat"*)
+      OS_DISTRO_DETECTED="rhel"
+      ;;
     *)
       log "ERROR" "'$OS_DISTRO_NAME' is not a supported Linux OS distro for Vault."
       exit_script 1
@@ -75,7 +79,9 @@ function install_packages() {
   if [[ "$os_distro" == "ubuntu" ]]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -y
-    apt-get install -y $REQUIRED_PACKAGES $ADDITIONAL_PACKAGES
+    apt-get install -y $REQUIRED_PACKAGES gnupg%{ if vault_seal_type == "pkcs11" } libltdl7%{ endif } $ADDITIONAL_PACKAGES
+  elif [[ "$os_distro" == "rhel" ]]; then
+    dnf install -y $REQUIRED_PACKAGES gnupg2%{ if vault_seal_type == "pkcs11" } libtool-ltdl%{ endif } $ADDITIONAL_PACKAGES
   else
     log "ERROR" "Unable to determine package manager"
   fi
@@ -196,11 +202,15 @@ function install_vault_plugins {
 # get_iam_token is the only place the node's IBM Cloud credential is used. Credentials and tokens are passed
 # to curl on stdin so that they are not in its arguments.
 function get_iam_token {
-  curl -sS --fail -X POST "https://iam.cloud.ibm.com/identity/token" --config - <<EOF | jq -r .access_token
+  (
+    umask 077
+    cat > "$IAM_TOKEN_REQUEST" <<EOF
 header = "Content-Type: application/x-www-form-urlencoded"
 data-urlencode = "grant_type=urn:ibm:params:oauth:grant-type:apikey"
 data-urlencode = "apikey=${vault_node_api_key}"
 EOF
+  )
+  curl -sS --fail -X POST "https://iam.cloud.ibm.com/identity/token" --config "$IAM_TOKEN_REQUEST" | jq -r .access_token
 }
 
 # retrieve_secret_from_sm writes one field of a Secrets Manager secret to an owner-only file. The value never
@@ -226,6 +236,62 @@ EOF
   sudo chmod 400 $DESTINATION_PATH
 }
 
+# install_tls_refresh installs a daily timer that fetches the certificate again and reloads Vault when it
+# has been renewed.
+function install_tls_refresh {
+  local SECRET_ID="$1"
+
+  cat > /usr/local/sbin/vault-tls-refresh <<EOF
+#!/bin/bash
+set -euo pipefail
+umask 077
+work=\$(mktemp -d)
+trap 'rm -rf "\$work"' EXIT
+
+token=\$(curl -sS --fail -X POST "https://iam.cloud.ibm.com/identity/token" --config $IAM_TOKEN_REQUEST | jq -r .access_token)
+curl -sS --fail -H "Accept: application/json" --config - "$SM_URL/api/v2/secrets/$SECRET_ID" > "\$work/secret.json" <<CURL
+header = "Authorization: Bearer \$token"
+CURL
+jq -r '.certificate' "\$work/secret.json" > "\$work/cert.pem"
+jq -r '.private_key' "\$work/secret.json" > "\$work/key.pem"
+
+if cmp -s "\$work/cert.pem" "$VAULT_DIR_TLS/cert.pem"; then
+  exit 0
+fi
+openssl x509 -in "\$work/cert.pem" -noout -checkend 86400
+install -m 0400 -o $VAULT_USER -g $VAULT_GROUP "\$work/key.pem" "$VAULT_DIR_TLS/key.pem"
+install -m 0400 -o $VAULT_USER -g $VAULT_GROUP "\$work/cert.pem" "$VAULT_DIR_TLS/cert.pem"
+if systemctl is-active --quiet vault; then
+  systemctl reload vault
+fi
+echo "Vault TLS certificate replaced."
+EOF
+  chmod 0700 /usr/local/sbin/vault-tls-refresh
+
+  cat > "$SYSTEMD_DIR/vault-tls-refresh.service" <<EOF
+[Unit]
+Description=Fetch the Vault TLS certificate from Secrets Manager and reload Vault when it has changed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vault-tls-refresh
+EOF
+  cat > "$SYSTEMD_DIR/vault-tls-refresh.timer" <<EOF
+[Unit]
+Description=Daily check for a renewed Vault TLS certificate
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now vault-tls-refresh.timer
+}
+
 function retrieve_certs_from_sm {
   local SECRET_ID="$1"
   local PEM_PATH
@@ -240,6 +306,18 @@ function retrieve_certs_from_sm {
       exit_script 7
     fi
   done
+
+  retrieve_secret_from_sm "$SECRET_ID" "secret_type" /run/vault-tls-secret-type
+
+  # A certificate ordered from a public authority is served with its chain and verified against the
+  # system roots: its intermediates change at renewal.
+  if [[ "$(cat /run/vault-tls-secret-type)" == "public_cert" ]]; then
+    rm -f "$VAULT_DIR_TLS/ca.pem"
+    install_tls_refresh "$SECRET_ID"
+    /usr/local/sbin/vault-tls-refresh
+    return
+  fi
+  rm -f "$IAM_TOKEN_REQUEST"
 
   # An imported certificate need not carry an intermediate.
   if [[ ! -s "$VAULT_DIR_TLS/ca.pem" ]]; then

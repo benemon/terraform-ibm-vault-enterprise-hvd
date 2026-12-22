@@ -432,6 +432,34 @@ variable "dns_zone_id" {
   }
 }
 
+variable "create_vault_public_dns_record" {
+  type        = bool
+  description = "Boolean to create a Cloud Internet Services CNAME record for `vault_fqdn` resolving to the Load Balancer DNS name. If `true`, `cis_instance_crn` and `cis_domain_id` are also required."
+  default     = false
+}
+
+variable "cis_instance_crn" {
+  type        = string
+  description = "CRN of the Cloud Internet Services instance holding the public domain. Required if `create_vault_public_dns_record` is `true`."
+  default     = null
+
+  validation {
+    condition     = var.create_vault_public_dns_record ? var.cis_instance_crn != null : true
+    error_message = "Value must be set when `create_vault_public_dns_record` is `true`."
+  }
+}
+
+variable "cis_domain_id" {
+  type        = string
+  description = "ID of the Cloud Internet Services domain to create `vault_fqdn` in. `vault_fqdn` must be a name in it. Required if `create_vault_public_dns_record` is `true`."
+  default     = null
+
+  validation {
+    condition     = var.create_vault_public_dns_record ? var.cis_domain_id != null : true
+    error_message = "Value must be set when `create_vault_public_dns_record` is `true`."
+  }
+}
+
 #-----------------------------------------------------------------------------------
 # Compute
 #-----------------------------------------------------------------------------------
@@ -588,5 +616,36 @@ variable "enable_vault_cluster_port_listener" {
   validation {
     condition     = !var.enable_vault_cluster_port_listener || var.net_ingress_lb_cluster_cidr_blocks != null
     error_message = "When enable_vault_cluster_port_listener is true, net_ingress_lb_cluster_cidr_blocks must be set."
+  }
+}
+
+#-----------------------------------------------------------------------------------
+# Snapshots
+#-----------------------------------------------------------------------------------
+variable "create_vault_snapshot_hmac_key" {
+  type        = bool
+  description = "Boolean to create HMAC credentials with write access to the snapshot bucket only and store them as a Secrets Manager secret in `sm_vault_secret_group_id`, for Vault automated snapshots. If `true`, `cos_instance_crn` and `snapshot_bucket_name` are also required."
+  default     = false
+}
+
+variable "cos_instance_crn" {
+  type        = string
+  description = "CRN of the Cloud Object Storage instance holding the snapshot bucket. Required if `create_vault_snapshot_hmac_key` is `true`."
+  default     = null
+
+  validation {
+    condition     = var.create_vault_snapshot_hmac_key ? var.cos_instance_crn != null : true
+    error_message = "Value must be set when `create_vault_snapshot_hmac_key` is `true`."
+  }
+}
+
+variable "snapshot_bucket_name" {
+  type        = string
+  description = "Name of the Cloud Object Storage bucket for Vault snapshots. Required if `create_vault_snapshot_hmac_key` is `true`."
+  default     = null
+
+  validation {
+    condition     = var.create_vault_snapshot_hmac_key ? var.snapshot_bucket_name != null : true
+    error_message = "Value must be set when `create_vault_snapshot_hmac_key` is `true`."
   }
 }

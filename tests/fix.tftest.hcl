@@ -276,7 +276,7 @@ run "node_credential_used_in_one_function" {
 
   assert {
     condition     = length(regexall("mock-api-key", local.user_data_template_rendered)) == 1 && can(regex("function get_iam_token \\{[^}]*\ndata-urlencode = \"apikey=mock-api-key\"\n", local.user_data_template_rendered))
-    error_message = "The node API key must be used once, in the request body get_iam_token passes to curl on stdin, and never in a URL."
+    error_message = "The node API key must be used once, in the request body get_iam_token writes for curl, and never in a URL."
   }
 }
 
@@ -552,4 +552,105 @@ run "load_balancer_subnets_must_not_hold_vault_nodes" {
   }
 
   expect_failures = [var.net_lb_subnet_ids]
+}
+
+run "rhel_and_ubuntu_are_installed_with_their_own_packages" {
+  command = plan
+
+  assert {
+    condition     = can(regex("apt-get install -y \\$REQUIRED_PACKAGES gnupg libltdl7 ", local.user_data_template_rendered)) && can(regex("dnf install -y \\$REQUIRED_PACKAGES gnupg2 libtool-ltdl ", local.user_data_template_rendered))
+    error_message = "Ubuntu and Red Hat Enterprise Linux each need their own package names for GnuPG and libltdl."
+  }
+}
+
+run "public_certificate_is_trusted_through_system_roots" {
+  command = plan
+
+  assert {
+    condition     = can(regex("== \"public_cert\" \\]\\]; then\n    rm -f \"\\$VAULT_DIR_TLS/ca.pem\"\n    install_tls_refresh", local.user_data_template_rendered))
+    error_message = "A public certificate must leave no CA bundle, so that joins verify against the system roots, and must install the refresh timer."
+  }
+
+  assert {
+    condition     = can(regex("jq -r '.certificate' ", local.user_data_template_rendered)) && !strcontains(local.user_data_template_rendered, ".certificate, .intermediate")
+    error_message = "A public certificate already carries its chain; the intermediate must not be appended to it."
+  }
+}
+
+run "no_public_dns_record_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(ibm_cis_dns_record.vault) == 0
+    error_message = "A Cloud Internet Services record must be created only on request."
+  }
+}
+
+run "public_dns_record_points_at_the_load_balancer" {
+  command = plan
+
+  variables {
+    create_vault_public_dns_record = true
+    cis_instance_crn               = "crn:v1:bluemix:public:internet-svcs:global:a/0123456789abcdef0123456789abcdef:11111111-2222-3333-4444-555555555555::"
+    cis_domain_id                  = "0123456789abcdef0123456789abcdef"
+  }
+
+  assert {
+    condition     = ibm_cis_dns_record.vault[0].type == "CNAME" && ibm_cis_dns_record.vault[0].name == var.vault_fqdn && ibm_cis_dns_record.vault[0].content == ibm_is_lb.vault_lb.hostname && ibm_cis_dns_record.vault[0].proxied == false
+    error_message = "The public record must be an unproxied CNAME from vault_fqdn to the load balancer."
+  }
+}
+
+run "public_dns_record_requires_instance_and_domain" {
+  command = plan
+
+  variables {
+    create_vault_public_dns_record = true
+  }
+
+  expect_failures = [var.cis_instance_crn, var.cis_domain_id]
+}
+
+run "no_snapshot_credentials_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(ibm_resource_key.vault_snapshot) == 0 && length(ibm_iam_service_id.vault_snapshot) == 0
+    error_message = "Snapshot credentials must be created only on request."
+  }
+}
+
+run "snapshot_credentials_write_to_one_bucket_only" {
+  command = plan
+
+  variables {
+    create_vault_snapshot_hmac_key = true
+    cos_instance_crn               = "crn:v1:bluemix:public:cloud-object-storage:global:a/0123456789abcdef0123456789abcdef:99999999-8888-7777-6666-555555555555::"
+    snapshot_bucket_name           = "mock-snapshot-bucket"
+  }
+
+  assert {
+    condition     = ibm_resource_key.vault_snapshot[0].role == "NONE" && ibm_resource_key.vault_snapshot[0].parameters.HMAC == "true"
+    error_message = "The HMAC credentials must carry no role of their own: any other role is granted on the whole instance."
+  }
+
+  assert {
+    condition     = ibm_iam_service_policy.vault_snapshot[0].roles == tolist(["Writer"]) && ibm_iam_service_policy.vault_snapshot[0].resources[0].resource_type == "bucket" && ibm_iam_service_policy.vault_snapshot[0].resources[0].resource == "mock-snapshot-bucket" && ibm_iam_service_policy.vault_snapshot[0].resources[0].resource_instance_id == "99999999-8888-7777-6666-555555555555"
+    error_message = "The snapshot identity must hold Writer on the snapshot bucket and nothing else."
+  }
+
+  assert {
+    condition     = ibm_sm_arbitrary_secret.vault_snapshot_hmac_key[0].secret_group_id == var.sm_vault_secret_group_id
+    error_message = "The HMAC credentials must be stored in the Vault secret group."
+  }
+}
+
+run "snapshot_credentials_require_instance_and_bucket" {
+  command = plan
+
+  variables {
+    create_vault_snapshot_hmac_key = true
+  }
+
+  expect_failures = [var.cos_instance_crn, var.snapshot_bucket_name]
 }

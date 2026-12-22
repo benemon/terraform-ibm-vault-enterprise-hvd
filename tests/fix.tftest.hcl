@@ -2,14 +2,6 @@
 # SPDX-License-Identifier: MPL-2.0
 
 mock_provider "ibm" {
-  mock_data "ibm_is_subnet" {
-    defaults = {
-      zone            = "eu-gb-1"
-      crn             = "crn:v1:bluemix:public:is:eu-gb-1:a/0123456789abcdef0123456789abcdef::subnet:0000-00000000-0000-0000-0000-000000000001"
-      ipv4_cidr_block = "10.0.1.0/24"
-    }
-  }
-
   # The startup script takes the node API key and the load balancer hostnames, which are known after apply.
   mock_resource "ibm_iam_service_api_key" {
     override_during = plan
@@ -87,8 +79,8 @@ run "node_credential_used_in_one_function" {
   command = plan
 
   assert {
-    condition     = length(regexall("mock-api-key", local.user_data_template_rendered)) == 1 && can(regex("function get_iam_token \\{[^}]*mock-api-key", local.user_data_template_rendered))
-    error_message = "The node API key must be used in get_iam_token and nowhere else."
+    condition     = length(regexall("mock-api-key", local.user_data_template_rendered)) == 1 && can(regex("function get_iam_token \\{[^}]*\ndata-urlencode = \"apikey=mock-api-key\"\n", local.user_data_template_rendered))
+    error_message = "The node API key must be used once, in the request body get_iam_token passes to curl on stdin, and never in a URL."
   }
 }
 

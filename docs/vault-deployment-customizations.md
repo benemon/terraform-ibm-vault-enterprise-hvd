@@ -1,0 +1,199 @@
+# Deployment customizations
+
+On this page are various deployment customizations and their corresponding input variables that you may set to meet your requirements.
+
+## DNS
+
+This module supports creating a global load balancer in IBM Cloud DNS Services for the Vault FQDN to resolve to the Vault API load balancers. There is one load balancer for each zone, so the name is a global load balancer over them.
+
+### Basic private zone
+
+For VPC-internal DNS resolution:
+
+```hcl
+create_vault_dns_record    = true
+dns_services_instance_guid = "<dns-services-instance-guid>"
+dns_zone_id                = "<dns-zone-id>"
+```
+
+> **Note:** Ensure `vault_fqdn` is a name in the zone (e.g., `vault.internal.example.com` in the zone `internal.example.com`) and that the zone has the VPC as a permitted network.
+
+The global load balancer checks each load balancer with an HTTPS request to `/v1/sys/health` from the first subnet in `net_vault_subnet_ids`. The module allows that subnet to reach the load balancers. The check does not validate the Vault certificate, because it cannot be given the CA that signed it.
+
+Without `create_vault_dns_record`, use the `vault_load_balancer_names` output to create your own record or global load balancer.
+
+## Custom image
+
+The image is always supplied by you:
+
+```hcl
+vm_image_id = "<image-id>"
+```
+
+### Supported OS distributions
+
+| Distribution | Architecture |
+|--------------|--------------|
+| Ubuntu 24.04 LTS | amd64 |
+
+### Important notes
+
+- Image IDs are specific to a region.
+- The `terraform-ibm-prereqs` module outputs the ID of the current IBM stock image as `vsi_image_id`.
+- The install script stops on any other distribution or architecture. The IBM Key Protect PKCS #11 library is published for Linux on amd64 only.
+
+## Binary verification
+
+The install script performs GPG signature and SHA256 checksum verification on the Vault binary:
+
+1. Downloads HashiCorp's GPG public key from `https://www.hashicorp.com/.well-known/pgp-key.txt`
+1. Downloads the binary, SHA256SUMS, and signature files
+1. Verifies the signature file is authentic
+1. Validates the binary checksum
+
+This ensures the Vault binary has not been tampered with during download.
+
+With the `pkcs11` seal type, the script also downloads the IBM Key Protect PKCS #11 library from its GitHub release, and verifies its detached signature against the key fingerprint IBM publishes in the library's README.
+
+## IBM Cloud Secrets Manager certificate format
+
+The TLS certificate, its private key and the CA bundle are one Secrets Manager secret of type imported certificate:
+
+| Secret field | Written to | Use |
+|--------------|------------|-----|
+| `certificate` | `cert.pem` | The Vault API listener certificate |
+| `private_key` | `key.pem` | Its private key |
+| `intermediate` | `ca.pem` | The CA bundle, when present |
+
+All values are PEM.
+
+### Validation
+
+The install script validates certificates after retrieval by checking the following.
+1. Verifies the certificate and private key contain a PEM header (`-----BEGIN `) (exit code 7).
+1. Checks the key and signature algorithms of each certificate, and that the private key matches the certificate (see the README's cryptography section).
+
+### Troubleshooting certificate issues
+
+If deployment fails with certificate errors, check `/var/log/vault-cloud-init.log` for:
+- `Secret ID cannot be empty` (exit code 5) - Secret CRN not provided.
+- `does not appear to contain PEM-formatted data` (exit code 7) - Content is not valid PEM format.
+- `Command failed at line` on a `curl` command - the node could not read the secret. Check that the secret is in the group named by `sm_vault_secret_group_id`.
+
+## Load balancer security
+
+The module creates a dedicated security group for the load balancers, separate from the Vault instance security group. The Vault instances are always allowed to reach the load balancers, because that is how they join the cluster.
+
+### Controlling load balancer access
+
+To restrict which networks/services can access Vault via the load balancers, include the following in your configuration.
+
+```hcl
+# Allow specific CIDR blocks to access Vault via LB
+net_ingress_lb_cidr_blocks = ["10.0.0.0/8", "172.16.0.0/12"]
+
+# Allow specific security groups to access Vault via LB
+net_ingress_lb_security_group_ids = ["r018-00000000-0000-0000-0000-000000000000"]
+```
+
+A security group can be named as a source only for traffic from the same VPC. Identify clients that arrive over Transit Gateway or Direct Link by CIDR.
+
+### Using the load balancer security group output
+
+The module outputs the load balancer security group ID for use in downstream configurations per this output statement.
+
+```hcl
+output "vault_load_balancer_security_group_id" {
+  value = module.vault.vault_load_balancer_security_group_id
+}
+```
+
+## Security Group Configuration
+
+### Controlling Vault Instance Access
+
+The module supports both CIDR-based and Security Group ID-based ingress rules:
+
+```hcl
+# CIDR-based access to Vault API
+net_ingress_vault_cidr_blocks = ["10.0.0.0/8"]
+
+# Security group-based access to Vault API
+net_ingress_vault_security_group_ids = ["r018-00000000-0000-0000-0000-000000000001"]
+
+# CIDR-based SSH access
+net_ingress_ssh_cidr_blocks = ["10.0.0.0/8"]
+
+# Security group-based SSH access
+net_ingress_ssh_security_group_ids = ["r018-00000000-0000-0000-0000-000000000002"]
+```
+
+### Notes
+
+- CIDR rules are only created if the corresponding variable contains values. An IBM Cloud rule takes one source, so there is one rule for each CIDR.
+- Security group ID rules use `for_each` for proper lifecycle management, so the IDs must be known before this module is planned.
+- Vault instances allow API traffic (port 8200) and cluster traffic (port 8201) from each other.
+
+## Health checks
+
+Each load balancer checks its Vault nodes with an HTTPS request to `/v1/sys/health` and accepts every status code Vault returns. See "Health checks replace nodes" in the README before changing these.
+
+```hcl
+health_check_interval = 30
+health_check_timeout  = 10
+health_check_retries  = 5
+```
+
+Lower values replace a failed node sooner, and also replace a node that is restarting or briefly unreachable.
+
+## Placement groups
+
+For nearly all deployments, you do not need to set any placement group input variables. The module creates a `host_spread` placement group, which places every instance on a different host.
+
+```hcl
+placement_group_strategy = "power_spread"
+```
+
+`power_spread` places instances on hosts with different power sources and holds at most 4 instances; `host_spread` holds at most 12. If an instance cannot be placed, IBM Cloud fails its creation.
+
+## Automated snapshots
+
+Vault writes automated snapshots through the S3 API, which IBM Cloud Object Storage authenticates with HMAC credentials. Snapshots are configured in Vault after the cluster is initialized, so they are a second configuration: see [`examples/snapshots`](../examples/snapshots).
+
+## Deployment troubleshooting
+
+See [Deployment troubleshooting](./vault-deployment-troubleshooting.md).
+
+## Custom startup script
+
+While this is not recommended, this module supports the ability to use your own custom startup script to install Vault.
+
+### Configuration
+
+```hcl
+custom_startup_script_template = "my-custom-install.sh.tpl"
+```
+
+### Requirements
+
+1. The script **must** exist in a folder named `./templates/` within your current working directory.
+1. The script **must** contain all template variables used by the module (see default template for reference).
+1. Use at your own risk - breaking changes to template variables may occur.
+
+### Template variables
+
+Your custom script must handle the following template variables.
+
+| Variable | Description |
+|----------|-------------|
+| `${systemd_dir}` | Path to systemd unit files |
+| `${vault_dir_config}` | Vault configuration directory |
+| `${vault_dir_home}` | Vault home directory |
+| `${vault_version}` | Vault version to install |
+| `${vault_fqdn}` | Fully qualified domain name |
+| `${vault_node_api_key}` | API key the node uses to read its secret group |
+| ... | See `templates/install-vault.sh.tpl` for complete list, including the `retry_join_hosts` list the script loops over |
+
+### Debugging custom scripts
+
+1. Check `/var/log/vault-cloud-init.log` on deployed instances.

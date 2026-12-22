@@ -23,29 +23,22 @@ The `terraform-ibm-prereqs` module creates all of these.
 
 ## Supported operating systems
 
-| Distribution | Architecture |
-|--------------|--------------|
-| Ubuntu 24.04 LTS | amd64 |
+| Distribution | Architecture | Image source |
+|--------------|--------------|--------------|
+| Ubuntu 24.04 LTS | amd64 | IBM stock image, supplied as `vm_image_id` |
 
-The IBM Key Protect PKCS #11 library is published for Linux on amd64 only.
+## Architecture support
 
-## Differences from the AWS module
+This module supports x86_64 (amd64) instances only. The IBM Key Protect PKCS #11 library is published for Linux on amd64 only.
 
-| Topic | AWS module | This module |
-| --- | --- | --- |
-| Node pool | One Auto Scaling group over all zones | One instance group for each subnet in `net_vault_subnet_ids` |
-| Load balancer | One Network Load Balancer | One private Application Load Balancer for each zone. An IBM Cloud load balancer serves one instance group |
-| Name for the cluster | Route 53 alias record | DNS Services global load balancer over the load balancers (`create_vault_dns_record`) |
-| Cluster join | Cloud auto-join | `retry_join` through each load balancer. Vault has no auto-join provider for IBM Cloud VPC |
-| Auto-unseal | AWS KMS | PKCS #11 against Key Protect Dedicated. Needs a Vault HSM build (`+ent.hsm`) |
-| Node identity | Instance role | An API key for a service ID that can read one Secrets Manager secret group, passed in the instance user data |
-| Cluster port through the load balancer | `enable_vault_cluster_port_listener` | Not available. An instance group manages one load balancer pool on one port |
-| Public load balancer | `load_balancing_scheme = "EXTERNAL"` | Not available |
-| Health check | `sys/health` with query parameters | `sys/health` with a list of accepted status codes. The load balancer percent-encodes `=` in a query string |
-| Boot volume | `vm_boot_disk_configuration` | The image's boot volume, encrypted with `vm_volume_encryption_key_crn`. No size or type input |
-| Tags | `resource_tags` map on every resource, instances and volumes included | `resource_tags` list on the resources that accept tags. Instance templates, and so the instances and volumes created from them, do not |
-| Operating system | Ubuntu, RHEL, Amazon Linux 2023, CentOS; amd64 and arm64 | Ubuntu on amd64 |
-| Snapshot bucket access | `vault_snapshots_bucket_arn` grants the instance role access | Vault needs HMAC credentials to write to Object Storage; see [`examples/snapshots`](./examples/snapshots) |
+## Architecture
+
+* One instance group and one private Application Load Balancer for each subnet in `net_vault_subnet_ids`. An IBM Cloud load balancer serves one instance group, and a group with one subnet replaces a failed node in the same zone.
+* Nodes join the cluster through the load balancers with `retry_join`. Vault has no auto-join provider for IBM Cloud VPC.
+* Auto-unseal uses the PKCS #11 seal against Key Protect Dedicated, which needs a Vault HSM build (`+ent.hsm`).
+* Each node reads its secrets with an API key for a service ID that can read one Secrets Manager secret group. The key is passed in the instance user data.
+* `create_vault_dns_record` creates a DNS Services global load balancer that gives the load balancers one name.
+* `resource_tags` are applied to the resources that accept tags. Instance templates, and the instances and volumes created from them, do not.
 
 ## Health checks replace nodes
 
@@ -69,9 +62,32 @@ With these variables unset, the rendered Vault configuration is unchanged.
 
 **Upgrading:** Existing instances keep running the startup script they booted with. An instance group applies a new instance template only to instances it creates, so replace instances to apply these settings.
 
+### Certificates
+
+- Use a P-384 or RSA-3072 (or larger) key for both the leaf certificate and the CA, with SHA-384 signatures.
+- At boot, the startup script checks the TLS certificate, its chain and the CA bundle. It logs each certificate's key algorithm, key size or curve and signature algorithm, and checks that the private key matches the certificate. It reports RSA keys under 3072 bits, EC curves other than P-384 or P-521, Ed25519 or Ed448 keys, and SHA-1 or MD5 signatures. Only public certificate data is logged.
+- By default, findings are logged as warnings and Vault still starts. Set `vault_tls_enforce_strong_keys = true` to stop the startup script with exit code 8 before Vault starts.
+- Whenever the TLS secret holds an intermediate, it is written as the CA bundle, set as `leader_ca_cert_file` for Raft join and exported as `VAULT_CACERT` for the Vault CLI on each node.
+
+### What Terraform doesn't control
+
+- The TLS stack is part of the Vault binary. Which hybrid groups are offered depends on `vault_version`, not on this module.
+- The load balancers are Application Load Balancers with TCP passthrough. TLS terminates on the Vault nodes, so the listener settings above apply end to end.
+- The load balancer and DNS health checks do not validate the Vault certificate.
+- The PKCS #11 library and the Key Protect Dedicated service perform the seal's cryptography.
+
 ### Secret handling
 
-The instance user data holds one credential: the API key the node uses to read its secret group. The license, TLS private key, keystore PIN and keystore API key are read from Secrets Manager at boot over its private endpoint and are not in the user data or in this module's state.
+- The module passes Secrets Manager secret IDs to the instances, never the secret values. Instance user data holds one credential: the API key the node uses to read its secret group.
+- Secret inputs must be Secrets Manager secret CRNs. `terraform plan` rejects anything else.
+- The startup script streams each secret straight to a file readable only by the Vault user, over the Secrets Manager private endpoint. Credentials and tokens are passed to `curl` on standard input.
+- The license, TLS private key, keystore PIN and keystore API key are not in the user data or in this module's state.
+
+### Debugging the startup script
+
+- The startup script logs its progress to `/var/log/vault-cloud-init.log`.
+- Shell tracing (`set -x`) is off. Tracing would print values rendered into the script.
+- When a command fails, an error trap logs the line number and exit code. Find the failing command at that line of the rendered startup script.
 
 ## Deployment
 
@@ -86,9 +102,17 @@ The load balancers take a few minutes to become active after `terraform apply` r
 * <https://developer.hashicorp.com/vault/tutorials/day-one-raft/raft-deployment-guide#unseal-vault>
 * Configure automated snapshots with [`examples/snapshots`](./examples/snapshots)
 
+### Deployment options
+
+see [Deployment customizations](./docs/vault-deployment-customizations.md)
+
 ### Examples
 
 Example deployment scenarios can be found in the [`examples`](./examples) directory of this repo. These examples cover multiple capabilities of the module and are meant to serve as a starting point for operators.
+
+### Troubleshooting
+
+see [Deployment Troubleshooting](./docs/vault-deployment-troubleshooting.md)
 
 ## Module support
 

@@ -193,8 +193,8 @@ function install_vault_plugins {
 
 
 
-# get_iam_token is the only place the node's IBM Cloud credential is used. Every other function takes the
-# token it returns. Credentials and tokens are passed to curl on stdin so that they are not in its arguments.
+# get_iam_token is the only place the node's IBM Cloud credential is used. Credentials and tokens are passed
+# to curl on stdin so that they are not in its arguments.
 function get_iam_token {
   curl -sS --fail -X POST "https://iam.cloud.ibm.com/identity/token" --config - <<EOF | jq -r .access_token
 header = "Content-Type: application/x-www-form-urlencoded"

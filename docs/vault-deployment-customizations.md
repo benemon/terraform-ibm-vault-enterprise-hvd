@@ -206,6 +206,10 @@ placement_group_strategy = "power_spread"
 
 `power_spread` places instances on hosts with different power sources and holds at most 4 instances; `host_spread` holds at most 12. If an instance cannot be placed, IBM Cloud fails its creation.
 
+## SSH
+
+The startup script refuses password logins over SSH on every node, whatever the image's own setting: only the keys in `vm_ssh_key_ids` are accepted. Port 22 is open only to `net_ingress_ssh_cidr_blocks` and `net_ingress_ssh_security_group_ids`.
+
 ## Logs
 
 Every node sends its logs to the IBM Cloud Logs instance in `cloud_logs_instance_crn`, over the instance's private ingestion endpoint:

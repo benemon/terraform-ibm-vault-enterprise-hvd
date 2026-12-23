@@ -781,3 +781,17 @@ run "audit_log_size_is_checked_hourly" {
     error_message = "The audit log's size must be checked every hour: the daily system run would let a busy day fill the audit volume."
   }
 }
+
+run "ssh_accepts_keys_only" {
+  command = plan
+
+  assert {
+    condition     = can(regex("00-key-only\\.conf <<EOF\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nEOF", local.user_data_template_rendered)) && can(regex("  sshd -t\n  systemctl reload-or-restart ssh", local.user_data_template_rendered))
+    error_message = "The startup script must refuse password logins in a drop-in that sorts first, check it and reload sshd."
+  }
+
+  assert {
+    condition     = can(regex("(?s)\n  configure_sshd\n.*\n  install_packages ", local.user_data_template_rendered))
+    error_message = "Password logins must be refused before anything else is installed."
+  }
+}

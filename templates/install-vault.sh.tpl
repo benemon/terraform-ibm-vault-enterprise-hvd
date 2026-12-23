@@ -89,6 +89,19 @@ function install_packages() {
   fi
 }
 
+# configure_sshd refuses password logins, whatever the image's own setting. The first value sshd reads wins,
+# so the file sorts before the image's and cloud-init's drop-ins.
+function configure_sshd() {
+  cat > /etc/ssh/sshd_config.d/00-key-only.conf <<EOF
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+EOF
+  chmod 0600 /etc/ssh/sshd_config.d/00-key-only.conf
+  sshd -t
+  systemctl reload-or-restart ssh 2>/dev/null || systemctl reload-or-restart sshd
+}
+
 # install_logs_agent installs the IBM Cloud Logs agent and sends this script's log and the files in the Vault
 # log directory: Vault's own log and its audit log. Files only: the agent's journal input is not supported by
 # IBM and stops the agent on RHEL 10. It runs before anything that can fail, so that a failed start is visible
@@ -852,6 +865,9 @@ main() {
 	log "INFO" "Detected system architecture is '$OS_ARCH'."
   OS_DISTRO=$(detect_os_distro)
   log "INFO" "Detected OS distro is '$OS_DISTRO'."
+
+  log "INFO" "Refusing password logins over SSH"
+  configure_sshd
 
   log "INFO" "Installing $REQUIRED_PACKAGES $ADDITIONAL_PACKAGES"
   install_packages "$OS_DISTRO"

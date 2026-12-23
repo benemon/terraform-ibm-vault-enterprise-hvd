@@ -15,6 +15,12 @@ tasks:
     desc: Run tests.
     cmds:
       - task: test-terraform
+      - task: test-startup-script
+
+  test-startup-script:
+    desc: Check that the startup script template is valid shell once its Terraform expressions are replaced.
+    cmds:
+      - sed -E 's/\$\$\{/@@{/g; s/%\{[^}]*\}//g; s/\$\{[^}]*\}/X/g; s/@@\{/${/g' templates/install-vault.sh.tpl | bash -n
 
   clean:
     desc: Clean the environment.

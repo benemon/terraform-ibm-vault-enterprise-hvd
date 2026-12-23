@@ -10,6 +10,7 @@ module "default_example" {
   friendly_name_prefix = var.friendly_name_prefix
   resource_group_id    = var.resource_group_id
   vault_fqdn           = var.vault_fqdn
+  vault_version        = var.vault_version
 
   create_vault_dns_record    = var.create_vault_dns_record
   dns_services_instance_guid = var.dns_services_instance_guid
@@ -22,14 +23,16 @@ module "default_example" {
   #------------------------------------------------------------------------------
   # Networking
   #------------------------------------------------------------------------------
-  net_vpc_id                         = var.net_vpc_id
-  load_balancing_scheme              = var.load_balancing_scheme
-  net_vault_subnet_ids               = var.net_vault_subnet_ids
-  net_lb_subnet_ids                  = var.net_lb_subnet_ids
-  net_ingress_lb_cidr_blocks         = var.net_ingress_lb_cidr_blocks
-  net_ingress_vault_cidr_blocks      = var.net_ingress_vault_cidr_blocks
-  net_ingress_ssh_cidr_blocks        = var.net_ingress_ssh_cidr_blocks
-  net_ingress_ssh_security_group_ids = var.net_ingress_ssh_security_group_ids
+  net_vpc_id                           = var.net_vpc_id
+  load_balancing_scheme                = var.load_balancing_scheme
+  net_vault_subnet_ids                 = var.net_vault_subnet_ids
+  net_lb_subnet_ids                    = var.net_lb_subnet_ids
+  net_ingress_lb_cidr_blocks           = var.net_ingress_lb_cidr_blocks
+  net_ingress_vault_cidr_blocks        = var.net_ingress_vault_cidr_blocks
+  net_ingress_ssh_cidr_blocks          = var.net_ingress_ssh_cidr_blocks
+  net_ingress_ssh_security_group_ids   = var.net_ingress_ssh_security_group_ids
+  net_ingress_vault_security_group_ids = var.net_ingress_vault_security_group_ids
+  net_ingress_lb_security_group_ids    = var.net_ingress_lb_security_group_ids
 
   #------------------------------------------------------------------------------
   # IBM Cloud Secrets Manager installation secrets and Key Protect Dedicated unseal keystore
@@ -50,7 +53,7 @@ module "default_example" {
   vm_boot_disk_configuration   = var.vm_boot_disk_configuration
   vm_ssh_key_ids               = var.vm_ssh_key_ids
   vm_volume_encryption_key_crn = var.vm_volume_encryption_key_crn
-  node_count                   = 3
+  node_count                   = var.node_count
 
   #------------------------------------------------------------------------------
   # Logs

@@ -45,7 +45,9 @@ module "default_example" {
   #------------------------------------------------------------------------------
   # Compute
   #------------------------------------------------------------------------------
+  vm_os_distro                 = var.vm_os_distro
   vm_image_id                  = var.vm_image_id
+  vm_boot_disk_configuration   = var.vm_boot_disk_configuration
   vm_ssh_key_ids               = var.vm_ssh_key_ids
   vm_volume_encryption_key_crn = var.vm_volume_encryption_key_crn
   node_count                   = 3

@@ -654,3 +654,68 @@ run "snapshot_credentials_require_instance_and_bucket" {
 
   expect_failures = [var.cos_instance_crn, var.snapshot_bucket_name]
 }
+
+run "given_image_is_used_without_a_lookup" {
+  command = plan
+
+  assert {
+    condition     = length(data.ibm_is_images.stock) == 0 && alltrue([for instance in ibm_is_instance.main : instance.image == var.vm_image_id])
+    error_message = "A given image ID must be used as it is, with no stock image lookup."
+  }
+}
+
+run "newest_stock_image_of_the_distribution_is_looked_up" {
+  command = plan
+
+  variables {
+    vm_image_id  = null
+    vm_os_distro = "rhel"
+  }
+
+  override_data {
+    target = data.ibm_is_images.stock[0]
+    values = {
+      images = [
+        { id = "r018-ubuntu-26", name = "ibm-ubuntu-26-04-1-minimal-amd64-2", os = "ubuntu-26-04-amd64" },
+        { id = "r018-red-9", name = "ibm-redhat-9-6-minimal-amd64-11", os = "red-9-amd64" },
+        { id = "r018-red-10-old", name = "ibm-redhat-10-2-minimal-amd64-3", os = "red-10-amd64" },
+        { id = "r018-red-10-new", name = "ibm-redhat-10-2-minimal-amd64-12", os = "red-10-amd64" },
+        { id = "r018-red-10-sap", name = "ibm-redhat-10-4-amd64-sap-hana-9", os = "red-10-amd64-sap-hana" },
+      ]
+    }
+  }
+
+  assert {
+    condition     = alltrue([for instance in ibm_is_instance.main : instance.image == "r018-red-10-new"])
+    error_message = "The newest build of the newest release of the base distribution must be chosen, compared by number and not as text."
+  }
+}
+
+run "boot_volume_takes_its_size_and_profile" {
+  command = plan
+
+  variables {
+    vm_boot_disk_configuration = {
+      volume_profile = "10iops-tier"
+      volume_size    = 150
+    }
+  }
+
+  assert {
+    condition     = alltrue([for instance in ibm_is_instance.main : instance.boot_volume[0].size == 150 && instance.boot_volume[0].profile == "10iops-tier"])
+    error_message = "The boot volume must take the size and profile it is given."
+  }
+}
+
+run "boot_volume_size_is_limited" {
+  command = plan
+
+  variables {
+    vm_boot_disk_configuration = {
+      volume_profile = "general-purpose"
+      volume_size    = 50
+    }
+  }
+
+  expect_failures = [var.vm_boot_disk_configuration]
+}

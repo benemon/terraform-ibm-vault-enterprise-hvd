@@ -95,7 +95,7 @@ resource "ibm_is_instance" "main" {
 
   # The instance name is the node's Raft node ID.
   name           = format("%s-%s", var.friendly_name_prefix, count.index)
-  image          = var.vm_image_id
+  image          = local.vm_image_id
   profile        = var.vm_profile
   vpc            = var.net_vpc_id
   zone           = data.ibm_is_subnet.vault[count.index % length(var.net_vault_subnet_ids)].zone
@@ -117,6 +117,8 @@ resource "ibm_is_instance" "main" {
 
   boot_volume {
     encryption = var.vm_volume_encryption_key_crn
+    profile    = var.vm_boot_disk_configuration.volume_profile
+    size       = var.vm_boot_disk_configuration.volume_size
   }
 
   primary_network_interface {
@@ -128,10 +130,11 @@ resource "ibm_is_instance" "main" {
     }
   }
 
-  # Every node's startup script lists every node, so a change to it would replace the whole cluster in one
-  # apply. A node takes a new startup script when it is replaced.
+  # Every node's startup script lists every node, and a new stock image is published for every node at once,
+  # so a change to either would replace the whole cluster in one apply. A node takes a new startup script and
+  # a new image when it is replaced.
   lifecycle {
-    ignore_changes = [user_data]
+    ignore_changes = [user_data, image]
   }
 
   depends_on = [

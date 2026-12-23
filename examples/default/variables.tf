@@ -496,10 +496,40 @@ variable "placement_group_strategy" {
   }
 }
 
+variable "vm_os_distro" {
+  type        = string
+  description = "Distribution of the IBM stock image to look up for the Vault instances when `vm_image_id` is `null`. The newest image of the newest release is used."
+  default     = "ubuntu"
+
+  validation {
+    condition     = contains(["ubuntu", "rhel"], var.vm_os_distro)
+    error_message = "Value must be `ubuntu` or `rhel`."
+  }
+}
+
 variable "vm_image_id" {
   type        = string
-  description = "(required) Image ID for the Vault instances. Ubuntu on amd64 is supported."
-  nullable    = false
+  description = "Image ID for the Vault instances, in place of the stock image looked up for `vm_os_distro`. Ubuntu and Red Hat Enterprise Linux on amd64 are supported."
+  default     = null
+}
+
+variable "vm_boot_disk_configuration" {
+  description = "The boot volume configuration to use for the Vault nodes"
+  type = object(
+    {
+      volume_profile = string
+      volume_size    = number
+    }
+  )
+  default = {
+    volume_profile = "general-purpose"
+    volume_size    = 100
+  }
+
+  validation {
+    condition     = var.vm_boot_disk_configuration.volume_size >= 100 && var.vm_boot_disk_configuration.volume_size <= 250
+    error_message = "A boot volume is between 100 and 250 GB."
+  }
 }
 
 variable "vm_vault_data_disk_configuration" {

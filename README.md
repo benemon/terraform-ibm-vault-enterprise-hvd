@@ -26,8 +26,8 @@ The `terraform-ibm-prereqs` module creates all of these except the DNS Services 
 
 | Distribution | Architecture | Image source |
 |--------------|--------------|--------------|
-| Ubuntu 24.04 LTS, 26.04 LTS | amd64 | IBM stock image, supplied as `vm_image_id` |
-| Red Hat Enterprise Linux 10 | amd64 | IBM stock image, supplied as `vm_image_id` |
+| Ubuntu 24.04 LTS, 26.04 LTS | amd64 | IBM stock image: the newest for `vm_os_distro = "ubuntu"`, or `vm_image_id` |
+| Red Hat Enterprise Linux 10 | amd64 | IBM stock image: the newest for `vm_os_distro = "rhel"`, or `vm_image_id` |
 
 ## Architecture
 
@@ -52,13 +52,7 @@ The new instance has the same name, address and volumes, so it starts as the sam
 
 A running instance keeps the startup script it booted with. Changes to the module's inputs reach a node only when it is replaced, so roll a change through the cluster with `-replace`, one instance at a time.
 
-A change to `vm_image_id` plans the replacement of every instance at once. Apply it to one instance at a time:
-
-```shell
-terraform apply -target='module.vault.ibm_is_instance.main[4]'
-```
-
-A volume keeps its data when the replacement runs a different distribution.
+The same holds for the image. With `vm_image_id` unset, the module uses the newest IBM stock image of `vm_os_distro`; a running instance keeps the image it booted with when a newer one is published, or when `vm_image_id` or `vm_os_distro` changes, and takes the new one when it is replaced. A volume keeps its data when the replacement runs a different distribution.
 
 ## Changing the number of nodes
 
@@ -194,6 +188,7 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 | [ibm_is_volume.vault_data](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_volume) | resource |
 | [ibm_resource_key.vault_snapshot](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/resource_key) | resource |
 | [ibm_sm_arbitrary_secret.vault_snapshot_hmac_key](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/sm_arbitrary_secret) | resource |
+| [ibm_is_images.stock](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/data-sources/is_images) | data source |
 | [ibm_is_subnet.lb](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/data-sources/is_subnet) | data source |
 | [ibm_is_subnet.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/data-sources/is_subnet) | data source |
 
@@ -209,7 +204,6 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 | <a name="input_sm_vault_secret_group_id"></a> [sm\_vault\_secret\_group\_id](#input\_sm\_vault\_secret\_group\_id) | (required) The ID of the Secrets Manager secret group holding every secret this module is given. The Vault nodes are granted read access to this group only. | `string` | n/a | yes |
 | <a name="input_sm_vault_tls_crn"></a> [sm\_vault\_tls\_crn](#input\_sm\_vault\_tls\_crn) | (required) The CRN of the imported certificate secret in IBM Cloud Secrets Manager holding the signed TLS certificate, its private key and, as the intermediate, the CA bundle. Must be in the same Secrets Manager instance as `sm_vault_license_crn`. | `string` | n/a | yes |
 | <a name="input_vault_fqdn"></a> [vault\_fqdn](#input\_vault\_fqdn) | Fully qualified domain name to use for joining peer nodes and optionally DNS | `string` | n/a | yes |
-| <a name="input_vm_image_id"></a> [vm\_image\_id](#input\_vm\_image\_id) | (required) Image ID for the Vault instances. Ubuntu on amd64 is supported. | `string` | n/a | yes |
 | <a name="input_vm_ssh_key_ids"></a> [vm\_ssh\_key\_ids](#input\_vm\_ssh\_key\_ids) | (required) The machine SSH key IDs to use for the cluster nodes | `list(string)` | n/a | yes |
 | <a name="input_additional_package_names"></a> [additional\_package\_names](#input\_additional\_package\_names) | List of additional repository package names to install | `set(string)` | `[]` | no |
 | <a name="input_cis_domain_id"></a> [cis\_domain\_id](#input\_cis\_domain\_id) | ID of the Cloud Internet Services domain to create `vault_fqdn` in. `vault_fqdn` must be a name in it. Required if `create_vault_public_dns_record` is `true`. | `string` | `null` | no |
@@ -267,6 +261,9 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 | <a name="input_vault_tls_require_and_verify_client_cert"></a> [vault\_tls\_require\_and\_verify\_client\_cert](#input\_vault\_tls\_require\_and\_verify\_client\_cert) | Require a client to present a client certificate that validates against system CAs | `bool` | `false` | no |
 | <a name="input_vault_user_name"></a> [vault\_user\_name](#input\_vault\_user\_name) | Name of system user to own Vault files and processes | `string` | `"vault"` | no |
 | <a name="input_vault_version"></a> [vault\_version](#input\_vault\_version) | The version of Vault to use. The `pkcs11` seal type needs an HSM build (`+ent.hsm`). | `string` | `"2.2.3+ent.hsm"` | no |
+| <a name="input_vm_boot_disk_configuration"></a> [vm\_boot\_disk\_configuration](#input\_vm\_boot\_disk\_configuration) | The boot volume configuration to use for the Vault nodes | <pre>object(<br/>    {<br/>      volume_profile = string<br/>      volume_size    = number<br/>    }<br/>  )</pre> | <pre>{<br/>  "volume_profile": "general-purpose",<br/>  "volume_size": 100<br/>}</pre> | no |
+| <a name="input_vm_image_id"></a> [vm\_image\_id](#input\_vm\_image\_id) | Image ID for the Vault instances, in place of the stock image looked up for `vm_os_distro`. Ubuntu and Red Hat Enterprise Linux on amd64 are supported. | `string` | `null` | no |
+| <a name="input_vm_os_distro"></a> [vm\_os\_distro](#input\_vm\_os\_distro) | Distribution of the IBM stock image to look up for the Vault instances when `vm_image_id` is `null`. The newest image of the newest release is used. | `string` | `"ubuntu"` | no |
 | <a name="input_vm_profile"></a> [vm\_profile](#input\_vm\_profile) | The machine type to use for the Vault nodes | `string` | `"bx2-2x8"` | no |
 | <a name="input_vm_vault_audit_disk_configuration"></a> [vm\_vault\_audit\_disk\_configuration](#input\_vm\_vault\_audit\_disk\_configuration) | The disk (block storage volume) configuration to use for the Vault nodes | <pre>object(<br/>    {<br/>      volume_profile = string<br/>      volume_size    = number<br/>    }<br/>  )</pre> | <pre>{<br/>  "volume_profile": "general-purpose",<br/>  "volume_size": 50<br/>}</pre> | no |
 | <a name="input_vm_vault_data_disk_configuration"></a> [vm\_vault\_data\_disk\_configuration](#input\_vm\_vault\_data\_disk\_configuration) | The disk (block storage volume) configuration to use for the Vault nodes | <pre>object(<br/>    {<br/>      volume_profile = string<br/>      volume_size    = number<br/>      volume_iops    = number<br/>    }<br/>  )</pre> | <pre>{<br/>  "volume_iops": null,<br/>  "volume_profile": "general-purpose",<br/>  "volume_size": 100<br/>}</pre> | no |

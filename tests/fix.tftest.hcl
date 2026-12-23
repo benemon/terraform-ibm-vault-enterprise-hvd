@@ -795,3 +795,32 @@ run "ssh_accepts_keys_only" {
     error_message = "Password logins must be refused before anything else is installed."
   }
 }
+
+run "given_security_groups_are_used" {
+  command = plan
+
+  variables {
+    net_vault_security_group_id = "r018-given-nodes"
+    net_lb_security_group_id    = "r018-given-lb"
+    net_ingress_ssh_cidr_blocks = ["10.0.9.0/24"]
+  }
+
+  assert {
+    condition     = length(ibm_is_security_group.main) == 0 && length(ibm_is_security_group.lb) == 0
+    error_message = "No security group is created when both are given."
+  }
+
+  assert {
+    condition     = alltrue([for instance in ibm_is_instance.main : one(instance.primary_network_interface).security_groups == toset(["r018-given-nodes"])]) && ibm_is_lb.vault_lb.security_groups == toset(["r018-given-lb"]) && ibm_is_security_group_rule.ingress_ssh_cidr[0].group == "r018-given-nodes" && ibm_is_security_group_rule.egress_all.group == "r018-given-nodes"
+    error_message = "The nodes, the load balancer and the rules use the given groups."
+  }
+}
+
+run "security_groups_are_created_when_none_is_given" {
+  command = plan
+
+  assert {
+    condition     = length(ibm_is_security_group.main) == 1 && length(ibm_is_security_group.lb) == 1
+    error_message = "With no group given the module creates its own."
+  }
+}

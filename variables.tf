@@ -359,6 +359,18 @@ variable "net_lb_subnet_ids" {
   }
 }
 
+variable "net_vault_security_group_id" {
+  type        = string
+  description = "ID of an existing security group for the Vault nodes, to which this module adds its rules. The prereqs module creates one. When `null`, the module creates the group."
+  default     = null
+}
+
+variable "net_lb_security_group_id" {
+  type        = string
+  description = "ID of an existing security group for the Vault load balancer, to which this module adds its rules. The prereqs module creates one. When `null`, the module creates the group."
+  default     = null
+}
+
 variable "net_ingress_ssh_cidr_blocks" {
   type        = list(string)
   description = "List of CIDR blocks to allow SSH access to Vault instances."

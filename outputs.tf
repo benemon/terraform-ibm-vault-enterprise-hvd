@@ -7,7 +7,7 @@ output "vault_load_balancer_name" {
 }
 
 output "vault_load_balancer_security_group_id" {
-  value       = ibm_is_security_group.lb.id
+  value       = local.lb_security_group_id
   description = "The ID of the load balancer security group. Allow ingress to this group on 8200 (or specified `var.vault_port_api`) to access Vault through the LB."
 }
 

@@ -112,7 +112,7 @@ resource "ibm_is_lb" "vault_lb" {
   name            = format("%s", var.friendly_name_prefix)
   type            = var.load_balancing_scheme == "INTERNAL" ? "private" : "public"
   subnets         = var.net_lb_subnet_ids
-  security_groups = [ibm_is_security_group.lb.id]
+  security_groups = [local.lb_security_group_id]
   resource_group  = var.resource_group_id
   tags            = var.resource_tags
 }

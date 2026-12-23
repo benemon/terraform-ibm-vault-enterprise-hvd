@@ -699,3 +699,15 @@ variable "snapshot_bucket_name" {
     error_message = "Value must be set when `create_vault_snapshot_hmac_key` is `true`."
   }
 }
+
+variable "net_vault_security_group_id" {
+  type        = string
+  description = "ID of an existing security group for the Vault nodes, to which this module adds its rules. The prereqs module creates one. When `null`, the module creates the group."
+  default     = null
+}
+
+variable "net_lb_security_group_id" {
+  type        = string
+  description = "ID of an existing security group for the Vault load balancer, to which this module adds its rules. The prereqs module creates one. When `null`, the module creates the group."
+  default     = null
+}

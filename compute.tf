@@ -126,7 +126,7 @@ resource "ibm_is_instance" "main" {
 
   primary_network_interface {
     subnet          = var.net_vault_subnet_ids[count.index % length(var.net_vault_subnet_ids)]
-    security_groups = [ibm_is_security_group.main.id]
+    security_groups = [local.main_security_group_id]
 
     primary_ip {
       reserved_ip = ibm_is_subnet_reserved_ip.main[count.index].reserved_ip

@@ -64,4 +64,6 @@ module "default_example" {
   create_vault_snapshot_hmac_key = var.create_vault_snapshot_hmac_key
   cos_instance_crn               = var.cos_instance_crn
   snapshot_bucket_name           = var.snapshot_bucket_name
+  net_vault_security_group_id    = var.net_vault_security_group_id
+  net_lb_security_group_id       = var.net_lb_security_group_id
 }

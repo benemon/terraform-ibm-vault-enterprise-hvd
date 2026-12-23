@@ -27,7 +27,7 @@ The `terraform-ibm-prereqs` module creates all of these except the DNS Services 
 
 | Distribution | Architecture | Image source |
 |--------------|--------------|--------------|
-| Ubuntu 24.04 LTS, 26.04 LTS | amd64 | IBM stock image: the newest for `vm_os_distro = "ubuntu"`, or `vm_image_id` |
+| Ubuntu 26.04 LTS | amd64 | IBM stock image: the newest for `vm_os_distro = "ubuntu"`, or `vm_image_id` |
 | Red Hat Enterprise Linux 10 | amd64 | IBM stock image: the newest for `vm_os_distro = "rhel"`, or `vm_image_id` |
 
 ## Architecture

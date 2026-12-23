@@ -73,7 +73,7 @@ vm_image_id = "<image-id>"
 
 | Distribution | Architecture |
 |--------------|--------------|
-| Ubuntu 24.04 LTS, 26.04 LTS | amd64 |
+| Ubuntu 26.04 LTS | amd64 |
 | Red Hat Enterprise Linux 10 | amd64 |
 
 IBM's Red Hat Enterprise Linux stock images run SELinux in permissive mode.

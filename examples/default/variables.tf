@@ -650,6 +650,26 @@ variable "enable_vault_cluster_port_listener" {
 }
 
 #-----------------------------------------------------------------------------------
+# Logs
+#-----------------------------------------------------------------------------------
+variable "cloud_logs_instance_crn" {
+  type        = string
+  description = "(required) CRN of the IBM Cloud Logs instance the Vault nodes send their startup log, Vault's log and Vault's audit log to."
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^crn:v1:[a-z0-9-]+:[a-z0-9-]+:logs:[a-z0-9-]+:a/[0-9a-f]+:[0-9a-f-]+::$", var.cloud_logs_instance_crn))
+    error_message = "Value must be the CRN of an IBM Cloud Logs instance."
+  }
+}
+
+variable "cloud_logs_agent_version" {
+  type        = string
+  description = "Version of the IBM Cloud Logs agent to install on the Vault nodes."
+  default     = "1.9.2"
+}
+
+#-----------------------------------------------------------------------------------
 # Snapshots
 #-----------------------------------------------------------------------------------
 variable "create_vault_snapshot_hmac_key" {

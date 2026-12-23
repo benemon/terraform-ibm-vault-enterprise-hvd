@@ -63,3 +63,8 @@ vm_volume_encryption_key_crn = "<crn:v1:bluemix:public:kms:eu-gb:a/0123456789abc
 # Required: specify your IBM Cloud region for deployment
 #------------------------------------------------------------------------------
 region = "<region>"
+
+#------------------------------------------------------------------------------
+# Logs
+#------------------------------------------------------------------------------
+cloud_logs_instance_crn = "<crn:v1:bluemix:public:logs:eu-gb:a/0123456789abcdef0123456789abcdef:00000000-0000-0000-0000-000000000000::>"

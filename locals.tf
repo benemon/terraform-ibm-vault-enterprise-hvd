@@ -14,3 +14,11 @@ locals {
     seal_api_key = var.sm_vault_seal_api_key_crn == null ? "" : split(":", var.sm_vault_seal_api_key_crn)[9]
   }
 }
+
+locals {
+  # crn:v1:bluemix:public:logs:<region>:a/<account>:<instance guid>::
+  cloud_logs               = split(":", var.cloud_logs_instance_crn)
+  cloud_logs_instance_guid = local.cloud_logs[7]
+  # The private ingestion endpoint, reached from a VPC over the service endpoint network on port 3443.
+  cloud_logs_ingress_host = "${local.cloud_logs_instance_guid}.ingress.private.${local.cloud_logs[5]}.logs.cloud.ibm.com"
+}

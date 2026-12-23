@@ -13,6 +13,7 @@ This module requires the following to already be in place in IBM Cloud:
 * A [Key Protect Dedicated](https://cloud.ibm.com/docs/key-protect?topic=key-protect-pkcs11-manage-keystore) PKCS #11 keystore to support auto-unseal, with the PIN of its user and the API key of a service ID that can use it
 * TLS certificate with intermediate certs, certificate private key and CA certificate (required for privately signed cert)
 * A [Secrets Manager](https://cloud.ibm.com/docs/secrets-manager) instance with one secret group holding the initial secrets: product license, TLS certificate material as one imported certificate, keystore PIN and API key
+* An [IBM Cloud Logs](https://cloud.ibm.com/docs/cloud-logs) instance, which the nodes send their logs to
 * (Optional) A [DNS Services](https://cloud.ibm.com/docs/dns-svcs) private zone, with the VPC as a permitted network, if using `create_vault_dns_record`
 * IBM Cloud API credentials for Terraform to deploy:
   * VPC virtual server instances, reserved IPs, block storage volumes and a placement group
@@ -157,6 +158,7 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 | [ibm_iam_service_id.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_id) | resource |
 | [ibm_iam_service_id.vault_snapshot](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_id) | resource |
 | [ibm_iam_service_policy.vault](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_policy) | resource |
+| [ibm_iam_service_policy.vault_logs](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_policy) | resource |
 | [ibm_iam_service_policy.vault_snapshot](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/iam_service_policy) | resource |
 | [ibm_is_instance.main](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_instance) | resource |
 | [ibm_is_lb.vault_lb](https://registry.terraform.io/providers/IBM-Cloud/ibm/latest/docs/resources/is_lb) | resource |
@@ -196,6 +198,7 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_cloud_logs_instance_crn"></a> [cloud\_logs\_instance\_crn](#input\_cloud\_logs\_instance\_crn) | (required) CRN of the IBM Cloud Logs instance the Vault nodes send their startup log, Vault's log and Vault's audit log to. | `string` | n/a | yes |
 | <a name="input_net_lb_subnet_ids"></a> [net\_lb\_subnet\_ids](#input\_net\_lb\_subnet\_ids) | The subnet IDs in the VPC to host the load balancer in. Vault takes the client address from connections that arrive from these subnets, so use subnets that hold nothing but the load balancer. | `list(string)` | n/a | yes |
 | <a name="input_net_vault_subnet_ids"></a> [net\_vault\_subnet\_ids](#input\_net\_vault\_subnet\_ids) | (required) The subnet IDs in the VPC to host the Vault servers in, one for each zone. Nodes are placed in the subnets in turn. | `list(string)` | n/a | yes |
 | <a name="input_net_vpc_id"></a> [net\_vpc\_id](#input\_net\_vpc\_id) | (required) The VPC ID to host the cluster in | `string` | n/a | yes |
@@ -208,6 +211,7 @@ Please note that there is no official Service Level Agreement (SLA) for support 
 | <a name="input_additional_package_names"></a> [additional\_package\_names](#input\_additional\_package\_names) | List of additional repository package names to install | `set(string)` | `[]` | no |
 | <a name="input_cis_domain_id"></a> [cis\_domain\_id](#input\_cis\_domain\_id) | ID of the Cloud Internet Services domain to create `vault_fqdn` in. `vault_fqdn` must be a name in it. Required if `create_vault_public_dns_record` is `true`. | `string` | `null` | no |
 | <a name="input_cis_instance_crn"></a> [cis\_instance\_crn](#input\_cis\_instance\_crn) | CRN of the Cloud Internet Services instance holding the public domain. Required if `create_vault_public_dns_record` is `true`. | `string` | `null` | no |
+| <a name="input_cloud_logs_agent_version"></a> [cloud\_logs\_agent\_version](#input\_cloud\_logs\_agent\_version) | Version of the IBM Cloud Logs agent to install on the Vault nodes. | `string` | `"1.9.2"` | no |
 | <a name="input_cos_instance_crn"></a> [cos\_instance\_crn](#input\_cos\_instance\_crn) | CRN of the Cloud Object Storage instance holding the snapshot bucket. Required if `create_vault_snapshot_hmac_key` is `true`. | `string` | `null` | no |
 | <a name="input_create_vault_dns_record"></a> [create\_vault\_dns\_record](#input\_create\_vault\_dns\_record) | Boolean to create a DNS Services CNAME record for `vault_fqdn` resolving to the Load Balancer DNS name. If `true`, `dns_services_instance_guid` and `dns_zone_id` are also required. | `bool` | `false` | no |
 | <a name="input_create_vault_public_dns_record"></a> [create\_vault\_public\_dns\_record](#input\_create\_vault\_public\_dns\_record) | Boolean to create a Cloud Internet Services CNAME record for `vault_fqdn` resolving to the Load Balancer DNS name. If `true`, `cis_instance_crn` and `cis_domain_id` are also required. | `bool` | `false` | no |

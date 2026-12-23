@@ -12,6 +12,8 @@ VAULT_DIR_DATA="${vault_dir_home}/data"
 VAULT_DIR_LICENSE="${vault_dir_home}/license"
 VAULT_DIR_PLUGINS="${vault_dir_home}/plugins"
 VAULT_DIR_LOGS="${vault_dir_logs}"
+# Vault rotates its own log; logrotate handles the files directly in VAULT_DIR_LOGS, such as the audit log.
+VAULT_DIR_SERVER_LOGS="${vault_dir_logs}/server"
 VAULT_DIR_BIN="${vault_dir_bin}"
 VAULT_USER="${vault_user_name}"
 VAULT_GROUP="${vault_group_name}"
@@ -87,6 +89,81 @@ function install_packages() {
   fi
 }
 
+# install_logs_agent installs the IBM Cloud Logs agent and sends this script's log and the files in the Vault
+# log directory: Vault's own log and its audit log. Files only: the agent's journal input is not supported by
+# IBM and stops the agent on RHEL 10. It runs before anything that can fail, so that a failed start is visible
+# outside the node.
+function install_logs_agent() {
+  local os_distro="$1"
+  local bucket="https://logs-router-agent-install-packages.s3.us.cloud-object-storage.appdomain.cloud"
+  local package work_dir
+
+  if [[ "$os_distro" == "ubuntu" ]]; then
+    package="logs-router-agent-ubuntu$(. /etc/os-release && echo "$VERSION_ID" | cut -d. -f1)-${cloud_logs_agent_version}.deb"
+  else
+    # IBM publishes no package for RHEL 10; the RHEL 9 package is used.
+    package="logs-router-agent-${cloud_logs_agent_version}.rpm"
+  fi
+
+  work_dir=$(mktemp -d)
+  curl -sSL --fail --output-dir "$work_dir" -O "$bucket/$package" -O "$bucket/$package.sha256"
+  (cd "$work_dir" && sha256sum -c "$package.sha256")
+  if [[ "$os_distro" == "ubuntu" ]]; then
+    apt-get install -y "$work_dir/$package"
+  else
+    # IBM does not sign the package, and dnf on RHEL 9 refuses an unsigned one. Its checksum was verified above.
+    rpm -i "$work_dir/$package"
+  fi
+  rm -rf "$work_dir"
+
+  # The agent's health endpoint listens on every address by default.
+  sed -i 's/^\(  HTTP_Listen  *\).*/\1127.0.0.1/' /etc/fluent-bit/fluent-bit.conf
+
+  cat > /etc/fluent-bit/inputs.conf <<EOF
+[INPUT]
+  Name              tail
+  Tag               host.*
+  Path              $LOGFILE,$VAULT_DIR_LOGS/*.log,$VAULT_DIR_SERVER_LOGS/*.log
+  Path_Key          file
+  DB                /var/lib/fluent-bit/fluent-bit.DB
+  Buffer_Chunk_Size 32KB
+  Buffer_Max_Size   256KB
+  Skip_Long_Lines   On
+  Refresh_Interval  10
+  Read_from_Head    On
+  storage.type      filesystem
+  storage.pause_on_chunks_overlimit on
+EOF
+
+  cat > /etc/fluent-bit/outputs.conf <<EOF
+[OUTPUT]
+  Name                logger-icl-output-plugin
+  Id                  icl-output-plugin
+  Match               *
+  Retry_Limit         False
+  Target_Host         ${cloud_logs_ingress_host}
+  Target_Port         3443
+  Target_Path         /logs/v1/singles
+  Authentication_Mode IAMAPIKey
+  IAM_Environment     PrivateProduction
+  Logging_Level       info
+EOF
+
+  # The agent takes its API key from the environment. It is the node's key, copied from the token request.
+  (
+    umask 077
+    {
+      echo "APPLICATION_NAME=${friendly_name_prefix}-vault"
+      echo "SUBSYSTEM_NAME=$NODE_NAME"
+      sed -n 's/^data-urlencode = "apikey=\(.*\)"$/IAM_API_KEY=\1/p' "$IAM_TOKEN_REQUEST"
+    } > /etc/fluent-bit/env.conf
+  )
+
+  systemctl daemon-reload
+  systemctl enable fluent-bit
+  systemctl restart fluent-bit
+}
+
 function scrape_vm_info {
   echo "[INFO] Scraping virtual machine information..."
 
@@ -118,7 +195,7 @@ function user_group_create {
 # directory_creates creates the necessary directories for Vault
 function directory_create {
   # Define all directories needed as an array
-  directories=( $VAULT_DIR_CONFIG $VAULT_DIR_DATA $VAULT_DIR_PLUGINS $VAULT_DIR_TLS $VAULT_DIR_SEAL $VAULT_DIR_LICENSE $VAULT_DIR_LOGS )
+  directories=( $VAULT_DIR_CONFIG $VAULT_DIR_DATA $VAULT_DIR_PLUGINS $VAULT_DIR_TLS $VAULT_DIR_SEAL $VAULT_DIR_LICENSE $VAULT_DIR_LOGS $VAULT_DIR_SERVER_LOGS )
 
   # Loop through each item in the array; create the directory and configure permissions
   for directory in "$${directories[@]}"; do
@@ -568,6 +645,12 @@ storage "raft" {
 
 license_path = "$VAULT_DIR_LICENSE/license.hclic"
 
+# Vault rotates this file at 100 MB or a day and keeps seven old files: at most 800 MB.
+log_file             = "$VAULT_DIR_SERVER_LOGS/vault.log"
+log_rotate_bytes     = 104857600
+log_rotate_duration  = "24h"
+log_rotate_max_files = 7
+
 %{ if vault_seal_type == "pkcs11" ~}
 seal "pkcs11" {
   lib            = "$VAULT_DIR_SEAL/libpkcs11-kms.so"
@@ -666,6 +749,30 @@ function generate_vault_logrotate {
     endscript
   }
 EOF
+
+  # The system runs logrotate once a day, so a busy day could write far past the size limit to the audit
+  # volume, and Vault stops serving when it cannot write its audit log. This checks the size every hour.
+  cat > "$SYSTEMD_DIR/vault-logrotate.service" <<EOF
+[Unit]
+Description=Rotate the Vault audit log when it has reached its size limit
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/logrotate --state /var/lib/logrotate/vault.status /etc/logrotate.d/vault
+EOF
+  cat > "$SYSTEMD_DIR/vault-logrotate.timer" <<EOF
+[Unit]
+Description=Hourly check of the Vault audit log's size
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now vault-logrotate.timer
 }
 
 function start_enable_vault {
@@ -752,6 +859,12 @@ main() {
   log "INFO" "Scraping VM metadata required for Vault configuration"
   scrape_vm_info
 
+  log "INFO" "Requesting an IAM token"
+  IAM_TOKEN="$(get_iam_token)"
+
+  log "INFO" "Installing the IBM Cloud Logs agent"
+  install_logs_agent "$OS_DISTRO"
+
   log "INFO" "Preparing Vault data disk"
   prepare_disk "vault-data" "${vault_dir_home}" "vault-data"
 
@@ -775,9 +888,6 @@ main() {
 
   log "INFO" "Installing Vault plugins"
   install_vault_plugins
-
-  log "INFO" "Requesting an IAM token"
-  IAM_TOKEN="$(get_iam_token)"
 
   log "INFO" "Retrieving Vault license file from Secrets Manager"
   fetch_vault_license

@@ -16,10 +16,13 @@ locals {
     additional_package_names = join(" ", var.additional_package_names)
 
     # installation secrets
-    vault_node_api_key = ibm_iam_service_api_key.vault.apikey,
-    sm_region          = local.sm_region,
-    sm_instance_guid   = local.sm_instance_guid,
-    sm_secret_ids      = local.sm_secret_ids,
+    vault_node_api_key       = ibm_iam_service_api_key.vault.apikey,
+    sm_region                = local.sm_region,
+    friendly_name_prefix     = var.friendly_name_prefix,
+    cloud_logs_ingress_host  = local.cloud_logs_ingress_host,
+    cloud_logs_agent_version = var.cloud_logs_agent_version,
+    sm_instance_guid         = local.sm_instance_guid,
+    sm_secret_ids            = local.sm_secret_ids,
 
     # Vault settings
     vault_fqdn                               = var.vault_fqdn,

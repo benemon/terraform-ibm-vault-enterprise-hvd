@@ -53,6 +53,12 @@ module "default_example" {
   node_count                   = 3
 
   #------------------------------------------------------------------------------
+  # Logs
+  #------------------------------------------------------------------------------
+  cloud_logs_instance_crn  = var.cloud_logs_instance_crn
+  cloud_logs_agent_version = var.cloud_logs_agent_version
+
+  #------------------------------------------------------------------------------
   # Snapshots
   #------------------------------------------------------------------------------
   create_vault_snapshot_hmac_key = var.create_vault_snapshot_hmac_key

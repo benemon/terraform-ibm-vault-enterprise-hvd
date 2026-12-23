@@ -254,6 +254,7 @@ variables {
   net_vault_subnet_ids          = ["0000-00000000-0000-0000-0000-000000000001", "0000-00000000-0000-0000-0000-000000000002", "0000-00000000-0000-0000-0000-000000000003"]
   net_lb_subnet_ids             = ["0000-00000000-0000-0000-0000-000000000004", "0000-00000000-0000-0000-0000-000000000005", "0000-00000000-0000-0000-0000-000000000006"]
   vm_image_id                   = "r018-00000000-0000-0000-0000-000000000001"
+  cloud_logs_instance_crn       = "crn:v1:bluemix:public:logs:eu-gb:a/0123456789abcdef0123456789abcdef:77777777-2222-3333-4444-555555555555::"
   vm_ssh_key_ids                = ["r018-00000000-0000-0000-0000-000000000002"]
 }
 
@@ -718,4 +719,65 @@ run "boot_volume_size_is_limited" {
   }
 
   expect_failures = [var.vm_boot_disk_configuration]
+}
+
+run "nodes_send_logs_to_cloud_logs" {
+  command = plan
+
+  assert {
+    condition     = ibm_iam_service_policy.vault_logs.roles == tolist(["Sender"]) && ibm_iam_service_policy.vault_logs.resources[0].service == "logs" && ibm_iam_service_policy.vault_logs.resources[0].resource_instance_id == "77777777-2222-3333-4444-555555555555"
+    error_message = "The node identity must hold Sender on the given Cloud Logs instance and no other."
+  }
+
+  assert {
+    condition     = can(regex("Target_Host         77777777-2222-3333-4444-555555555555\\.ingress\\.private\\.eu-gb\\.logs\\.cloud\\.ibm\\.com\n  Target_Port         3443", local.user_data_template_rendered))
+    error_message = "The agent must send to the instance's private ingestion endpoint."
+  }
+
+  assert {
+    condition     = can(regex("Path              \\$LOGFILE,\\$VAULT_DIR_LOGS/\\*\\.log,\\$VAULT_DIR_SERVER_LOGS/\\*\\.log\n", local.user_data_template_rendered)) && can(regex("log_file             = \"\\$VAULT_DIR_SERVER_LOGS/vault\\.log\"", local.user_data_template_rendered)) && length(regexall("\\[INPUT\\]", local.user_data_template_rendered)) == 1
+    error_message = "Vault must write its log to the Vault log directory, and the agent must read the startup log and that directory through one file input and nothing else."
+  }
+
+  assert {
+    condition     = can(regex("log_rotate_bytes     = 104857600\nlog_rotate_duration  = \"24h\"\nlog_rotate_max_files = 7\n", local.user_data_template_rendered))
+    error_message = "Vault's own log must be bounded: rotated by size and by day, with a fixed number of old files kept."
+  }
+}
+
+run "logs_agent_is_installed_before_anything_that_can_fail" {
+  command = plan
+
+  assert {
+    condition     = can(regex("(?s)install_logs_agent \"\\$OS_DISTRO\"\n.*prepare_disk \"vault-data\"", local.user_data_template_rendered)) && !can(regex("(?s)prepare_disk \"vault-data\".*\n  install_logs_agent \"\\$OS_DISTRO\"", local.user_data_template_rendered))
+    error_message = "The log agent must be running before the disks, the binary and the secrets are handled, so that a failed start is sent."
+  }
+}
+
+run "logs_agent_package_is_checked" {
+  command = plan
+
+  assert {
+    condition     = can(regex("sha256sum -c \"\\$package\\.sha256\"\\)\n  if", local.user_data_template_rendered))
+    error_message = "The agent package's checksum must be verified before it is installed."
+  }
+}
+
+run "cloud_logs_instance_must_be_a_logs_crn" {
+  command = plan
+
+  variables {
+    cloud_logs_instance_crn = "crn:v1:bluemix:public:kms:eu-gb:a/0123456789abcdef0123456789abcdef:77777777-2222-3333-4444-555555555555::"
+  }
+
+  expect_failures = [var.cloud_logs_instance_crn]
+}
+
+run "audit_log_size_is_checked_hourly" {
+  command = plan
+
+  assert {
+    condition     = can(regex("OnCalendar=hourly", local.user_data_template_rendered)) && can(regex("ExecStart=/usr/sbin/logrotate --state /var/lib/logrotate/vault\\.status /etc/logrotate\\.d/vault\n", local.user_data_template_rendered)) && can(regex("systemctl enable --now vault-logrotate\\.timer", local.user_data_template_rendered))
+    error_message = "The audit log's size must be checked every hour: the daily system run would let a busy day fill the audit volume."
+  }
 }

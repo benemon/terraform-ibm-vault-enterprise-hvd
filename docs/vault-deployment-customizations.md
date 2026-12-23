@@ -206,6 +206,30 @@ placement_group_strategy = "power_spread"
 
 `power_spread` places instances on hosts with different power sources and holds at most 4 instances; `host_spread` holds at most 12. If an instance cannot be placed, IBM Cloud fails its creation.
 
+## Logs
+
+Every node sends its logs to the IBM Cloud Logs instance in `cloud_logs_instance_crn`, over the instance's private ingestion endpoint:
+
+| Log | File on the node |
+|-----|------------------|
+| Startup script | `/var/log/vault-cloud-init.log` |
+| Vault | `/var/log/vault/server/vault.log` |
+| Audit devices of type `file` | `/var/log/vault/*.log` |
+
+In Cloud Logs the application name is `<friendly_name_prefix>-vault` and the subsystem name is the node's name. A node whose startup script fails still reports: the agent is installed first.
+
+Enable a file audit device under `/var/log/vault` for its entries to be sent:
+
+```shell
+vault audit enable file file_path=/var/log/vault/audit.log
+```
+
+Vault rotates its own log at 100 MB or a day and keeps seven old files. Audit logs are rotated at 100 MB, checked every hour, and 32 are kept. Vault stops serving requests when it cannot write an audit log, so size the audit volume (`vm_vault_audit_disk_configuration`) for the busiest hour.
+
+The node's identity holds the Sender role on that instance only. The agent is the IBM Cloud Logs agent, version `cloud_logs_agent_version`; its package is checked against the checksum IBM publishes with it. IBM does not publish the agent for Red Hat Enterprise Linux 10: the Red Hat Enterprise Linux 9 package is installed there.
+
+If the agent cannot reach Cloud Logs it keeps the logs on disk and retries; Vault is not affected.
+
 ## Automated snapshots
 
 Vault writes automated snapshots through the S3 API, which IBM Cloud Object Storage authenticates with HMAC credentials. Snapshots are configured in Vault after the cluster is initialized, so they are a second configuration: see [`examples/snapshots`](../examples/snapshots).

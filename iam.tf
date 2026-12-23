@@ -19,6 +19,16 @@ resource "ibm_iam_service_policy" "vault" {
   }
 }
 
+resource "ibm_iam_service_policy" "vault_logs" {
+  iam_id = ibm_iam_service_id.vault.iam_id
+  roles  = ["Sender"]
+
+  resources {
+    service              = "logs"
+    resource_instance_id = local.cloud_logs_instance_guid
+  }
+}
+
 resource "ibm_iam_service_api_key" "vault" {
   name           = format("%s-vault-node", var.friendly_name_prefix)
   iam_service_id = ibm_iam_service_id.vault.iam_id

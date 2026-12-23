@@ -214,6 +214,11 @@ variable "vault_tls_require_and_verify_client_cert" {
   type        = bool
   description = "Require a client to present a client certificate that validates against system CAs"
   default     = false
+
+  validation {
+    condition     = !(var.vault_tls_require_and_verify_client_cert && var.vault_tls_disable_client_certs)
+    error_message = "Vault rejects a listener with both set: set `vault_tls_disable_client_certs` to `false` to require client certificates."
+  }
 }
 
 variable "vault_tls_min_version" {

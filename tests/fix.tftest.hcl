@@ -824,3 +824,22 @@ run "security_groups_are_created_when_none_is_given" {
     error_message = "With no group given the module creates its own."
   }
 }
+
+run "client_certificates_cannot_be_required_and_disabled" {
+  command = plan
+
+  variables {
+    vault_tls_require_and_verify_client_cert = true
+  }
+
+  expect_failures = [var.vault_tls_require_and_verify_client_cert]
+}
+
+run "renewed_certificate_must_match_its_key" {
+  command = plan
+
+  assert {
+    condition     = strcontains(local.user_data_template_rendered, "[[ \"\\$(openssl x509 -in \"\\$work/cert.pem\" -noout -pubkey | openssl sha256)\" == \"\\$(openssl pkey -in \"\\$work/key.pem\" -pubout | openssl sha256)\" ]]\ninstall -m 0400")
+    error_message = "The refresh must compare the certificate's public key with the private key before installing either."
+  }
+}

@@ -349,6 +349,8 @@ if cmp -s "\$work/cert.pem" "$VAULT_DIR_TLS/cert.pem"; then
   exit 0
 fi
 openssl x509 -in "\$work/cert.pem" -noout -checkend 86400
+# A certificate that does not belong to the key would be served to no one's benefit; it is not installed.
+[[ "\$(openssl x509 -in "\$work/cert.pem" -noout -pubkey | openssl sha256)" == "\$(openssl pkey -in "\$work/key.pem" -pubout | openssl sha256)" ]]
 install -m 0400 -o $VAULT_USER -g $VAULT_GROUP "\$work/key.pem" "$VAULT_DIR_TLS/key.pem"
 install -m 0400 -o $VAULT_USER -g $VAULT_GROUP "\$work/cert.pem" "$VAULT_DIR_TLS/cert.pem"
 if systemctl is-active --quiet vault; then

@@ -3,6 +3,7 @@ set -Eeuo pipefail
 trap 'log "ERROR" "Command failed at line $LINENO (exit $?)"' ERR
 
 LOGFILE="/var/log/vault-cloud-init.log"
+MAINTENANCE_LOGFILE="/var/log/vault-maintenance.log"
 SYSTEMD_DIR="${systemd_dir}"
 
 VAULT_DIR_CONFIG="${vault_dir_config}"
@@ -136,7 +137,7 @@ function install_logs_agent() {
 [INPUT]
   Name              tail
   Tag               host.*
-  Path              $LOGFILE,$VAULT_DIR_LOGS/*.log,$VAULT_DIR_SERVER_LOGS/*.log
+  Path              $LOGFILE,$MAINTENANCE_LOGFILE,$VAULT_DIR_LOGS/*.log,$VAULT_DIR_SERVER_LOGS/*.log
   Path_Key          file
   DB                /var/lib/fluent-bit/fluent-bit.DB
   Buffer_Chunk_Size 32KB
@@ -367,6 +368,8 @@ Description=Fetch the Vault TLS certificate from Secrets Manager and reload Vaul
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/vault-tls-refresh
+StandardOutput=append:$MAINTENANCE_LOGFILE
+StandardError=append:$MAINTENANCE_LOGFILE
 EOF
   cat > "$SYSTEMD_DIR/vault-tls-refresh.timer" <<EOF
 [Unit]
@@ -774,6 +777,8 @@ Description=Rotate the Vault audit log when it has reached its size limit
 [Service]
 Type=oneshot
 ExecStart=/usr/sbin/logrotate --state /var/lib/logrotate/vault.status /etc/logrotate.d/vault
+StandardOutput=append:$MAINTENANCE_LOGFILE
+StandardError=append:$MAINTENANCE_LOGFILE
 EOF
   cat > "$SYSTEMD_DIR/vault-logrotate.timer" <<EOF
 [Unit]

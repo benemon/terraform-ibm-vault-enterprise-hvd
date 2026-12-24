@@ -744,7 +744,7 @@ run "nodes_send_logs_to_cloud_logs" {
   }
 
   assert {
-    condition     = can(regex("Path              \\$LOGFILE,\\$VAULT_DIR_LOGS/\\*\\.log,\\$VAULT_DIR_SERVER_LOGS/\\*\\.log\n", local.user_data_template_rendered)) && can(regex("log_file             = \"\\$VAULT_DIR_SERVER_LOGS/vault\\.log\"", local.user_data_template_rendered)) && length(regexall("\\[INPUT\\]", local.user_data_template_rendered)) == 1
+    condition     = can(regex("Path              \\$LOGFILE,\\$MAINTENANCE_LOGFILE,\\$VAULT_DIR_LOGS/\\*\\.log,\\$VAULT_DIR_SERVER_LOGS/\\*\\.log\n", local.user_data_template_rendered)) && can(regex("log_file             = \"\\$VAULT_DIR_SERVER_LOGS/vault\\.log\"", local.user_data_template_rendered)) && length(regexall("\\[INPUT\\]", local.user_data_template_rendered)) == 1
     error_message = "Vault must write its log to the Vault log directory, and the agent must read the startup log and that directory through one file input and nothing else."
   }
 
@@ -850,5 +850,14 @@ run "renewed_certificate_must_match_its_key" {
   assert {
     condition     = strcontains(local.user_data_template_rendered, "[[ \"\\$(openssl x509 -in \"\\$work/cert.pem\" -noout -pubkey | openssl sha256)\" == \"\\$(openssl pkey -in \"\\$work/key.pem\" -pubout | openssl sha256)\" ]]\ninstall -m 0400")
     error_message = "The refresh must compare the certificate's public key with the private key before installing either."
+  }
+}
+
+run "timer_output_reaches_the_log_agent" {
+  command = plan
+
+  assert {
+    condition     = length(regexall("\\nExecStart=/usr/local/sbin/vault-tls-refresh\\nStandardOutput=append:\\$MAINTENANCE_LOGFILE\\nStandardError=append:\\$MAINTENANCE_LOGFILE\\n", local.user_data_template_rendered)) == 1 && length(regexall("\\nExecStart=/usr/sbin/logrotate [^\\n]*\\nStandardOutput=append:\\$MAINTENANCE_LOGFILE\\nStandardError=append:\\$MAINTENANCE_LOGFILE\\n", local.user_data_template_rendered)) == 1 && length(regexall("\\n  Path +\\$LOGFILE,\\$MAINTENANCE_LOGFILE,", local.user_data_template_rendered)) == 1
+    error_message = "The timers' services write to a file, and the log agent reads it: it does not read the journal."
   }
 }

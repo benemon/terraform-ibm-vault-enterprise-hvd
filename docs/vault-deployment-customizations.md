@@ -244,7 +244,7 @@ If the agent cannot reach Cloud Logs it keeps the logs on disk and retries; Vaul
 
 Vault writes automated snapshots through the S3 API, which IBM Cloud Object Storage authenticates with HMAC credentials. Snapshots are configured in Vault after the cluster is initialized, so they are a second configuration: see [`examples/snapshots`](../examples/snapshots).
 
-The module creates the credentials for it on request: a service ID with the Writer role on the snapshot bucket only, and its HMAC credentials as a secret in the Vault secret group.
+The module creates the credentials for it on request: a service ID with the Writer role on the snapshot bucket only, and its HMAC credentials as a secret in a secret group of their own, `<prefix>-vault-operator`. The Vault instances read the Vault secret group only, so they cannot read these credentials from Secrets Manager.
 
 ```hcl
 create_vault_snapshot_hmac_key = true

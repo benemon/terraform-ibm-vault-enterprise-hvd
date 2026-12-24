@@ -70,12 +70,23 @@ resource "ibm_resource_key" "vault_snapshot" {
   }
 }
 
+# The nodes read the whole of the Vault secret group. The operator gives these credentials to Vault; no node
+# fetches them, so they are kept where no node can.
+resource "ibm_sm_secret_group" "operator" {
+  count = var.create_vault_snapshot_hmac_key ? 1 : 0
+
+  instance_id = local.sm_instance_guid
+  region      = local.sm_region
+  name        = format("%s-vault-operator", var.friendly_name_prefix)
+  description = "Secrets for configuring Vault after the cluster is deployed."
+}
+
 resource "ibm_sm_arbitrary_secret" "vault_snapshot_hmac_key" {
   count = var.create_vault_snapshot_hmac_key ? 1 : 0
 
   instance_id     = local.sm_instance_guid
   region          = local.sm_region
-  secret_group_id = var.sm_vault_secret_group_id
+  secret_group_id = ibm_sm_secret_group.operator[0].secret_group_id
   name            = format("%s-vault-snapshot-hmac-key", var.friendly_name_prefix)
   description     = "HMAC access key ID and secret access key for Vault automated snapshots, as JSON."
   payload = jsonencode({

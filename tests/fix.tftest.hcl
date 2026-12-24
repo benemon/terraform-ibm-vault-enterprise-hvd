@@ -624,6 +624,15 @@ run "no_snapshot_credentials_by_default" {
 run "snapshot_credentials_write_to_one_bucket_only" {
   command = plan
 
+  # The group's ID is unknown at plan; a known one lets the plan show which group the secret goes in.
+  override_resource {
+    target          = ibm_sm_secret_group.operator
+    override_during = plan
+    values = {
+      secret_group_id = "99999999-0000-0000-0000-000000000009"
+    }
+  }
+
   variables {
     create_vault_snapshot_hmac_key = true
     cos_instance_crn               = "crn:v1:bluemix:public:cloud-object-storage:global:a/0123456789abcdef0123456789abcdef:99999999-8888-7777-6666-555555555555::"
@@ -641,8 +650,8 @@ run "snapshot_credentials_write_to_one_bucket_only" {
   }
 
   assert {
-    condition     = ibm_sm_arbitrary_secret.vault_snapshot_hmac_key[0].secret_group_id == var.sm_vault_secret_group_id
-    error_message = "The HMAC credentials must be stored in the Vault secret group."
+    condition     = ibm_sm_arbitrary_secret.vault_snapshot_hmac_key[0].secret_group_id == ibm_sm_secret_group.operator[0].secret_group_id && ibm_sm_arbitrary_secret.vault_snapshot_hmac_key[0].secret_group_id != var.sm_vault_secret_group_id
+    error_message = "The HMAC credentials must be stored in the operator secret group, which no node reads."
   }
 }
 
